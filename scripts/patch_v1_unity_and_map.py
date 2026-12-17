@@ -96,7 +96,7 @@ def _rgb_to_hsv_np(rgb: np.ndarray):
     h[rm] = (60.0 * ((g[rm] - b[rm]) / df[rm]) + 360.0) % 360.0
     h[gm] = (60.0 * ((b[gm] - r[gm]) / df[gm]) + 120.0) % 360.0
     h[bm] = (60.0 * ((r[bm] - g[bm]) / df[bm]) + 240.0) % 360.0
-    s = np.where(mx > 1e-6, df / mx, 0.0)
+    s = np.where(mx > 1e-6, df / np.maximum(mx, 1e-6), 0.0)
     return h, s, mx
 
 
@@ -137,7 +137,7 @@ def _transform_hsv(img: Image.Image, hue_shift: float = 0.0, sat_mul: float = 1.
         s = np.clip(s * sat_mul, 0.0, 1.0)
         v = np.clip(v * val_mul, 0.0, 1.0)
     out = np.concatenate([_hsv_to_rgb_np(h, s, v), alpha], axis=-1)
-    return Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), "RGBA")
+    return Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), "RGBA").copy()
 
 
 def patch_metadata_v39(meta_path: Path) -> int:
@@ -150,21 +150,18 @@ def patch_metadata_v39(meta_path: Path) -> int:
     print(f"[MetaV39] litOff=0x{lit_off:x} count={str_count} dataOff=0x{data_off:x} dataSize=0x{data_size:x}")
 
     patched = 0
-    region = bytearray(data[data_off : data_off + data_size])
+    region = bytes(data[data_off : data_off + data_size])
     for old_s, new_s in META_V39_REPLACEMENTS.items():
-        old_b = b"\x00" + old_s.encode("utf-8") + b"\x00"
-        new_b_raw = new_s.encode("utf-8")
-        if len(new_b_raw) > len(old_s.encode("utf-8")):
-            new_b_raw = new_b_raw[: len(old_s.encode("utf-8"))]
-        padded = new_b_raw + b" " * (len(old_s.encode("utf-8")) - len(new_b_raw))
-        new_b = b"\x00" + padded + b"\x00"
+        old_b = old_s.encode("utf-8")
+        new_b_raw = new_s.encode("utf-8")[: len(old_b)]
+        padded = new_b_raw + b" " * (len(old_b) - len(new_b_raw))
         cnt = region.count(old_b)
         if cnt:
-            region = bytearray(bytes(region).replace(old_b, new_b))
+            region = region.replace(old_b, padded)
             patched += cnt
     data[data_off : data_off + data_size] = region
     meta_path.write_bytes(bytes(data))
-    print(f"[MetaV39] Patched {patched} null-delimited literal entries in-place.")
+    print(f"[MetaV39] Patched {patched} literal strings in-place (exact byte-length).")
     return patched
 
 
@@ -414,11 +411,8 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, dial
                 orig_im = d.image.convert("RGBA")
                 recol = _transform_hsv(orig_im, hue_shift=28.0, sat_mul=1.08, val_mul=0.92)
                 w, h = orig_im.size
-                px_r = recol.load()
-                px_o = orig_im.load()
-                for yy in range(int(h * 0.54), h):
-                    for xx in range(0, int(w * 0.46)):
-                        px_r[xx, yy] = px_o[xx, yy]
+                y0, x1 = int(h * 0.54), int(w * 0.46)
+                recol.paste(orig_im.crop((0, y0, x1, h)), (0, y0))
                 _save_tex(sa1.objects[568], recol)
                 dirty.add("sharedassets1.assets")
                 print("[CityTex] Overhauled Building City (sa1[568])")
