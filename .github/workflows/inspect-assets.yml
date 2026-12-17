@@ -9,17 +9,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install UnityPy & Pillow
-        run: python3 -m pip install --quiet UnityPy Pillow
+      - name: Install tools
+        run: |
+          python3 -m pip install --quiet UnityPy Pillow
+          sudo apt-get update -qq && sudo apt-get install -y -qq binutils-aarch64-linux-gnu
+          mkdir -p tools/il2cppdumper
+          curl -fsSL -o tools/Il2CppDumper.zip "https://github.com/Perfare/Il2CppDumper/releases/download/v6.7.46/Il2CppDumper-net6-v6.7.46.zip"
+          unzip -q tools/Il2CppDumper.zip -d tools/il2cppdumper
+          sed -i 's/"RequireAnyKey": *true/"RequireAnyKey": false/' tools/il2cppdumper/config.json
 
-      - name: Download base.apk & inspect data.unity3d
+      - name: Download source APKs & inspect data.unity3d + SceneLoader
         env:
           GH_TOKEN: ${{ secrets.GH_PAT_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p input input_data inspect_out
-          gh release download "v0-source-apks" --pattern "base.apk" --dir input
+          mkdir -p input input_data il2cpp_dump inspect_out
+          gh release download "v0-source-apks" --pattern "base.apk" --pattern "split_config.arm64_v8a.apk" --dir input
           unzip -p input/base.apk "assets/bin/Data/data.unity3d" > input_data/data.unity3d
+          unzip -p input/base.apk "assets/bin/Data/Managed/Metadata/global-metadata.dat" > input_data/global-metadata.dat
+          unzip -p input/split_config.arm64_v8a.apk "lib/arm64-v8a/libil2cpp.so" > input_data/libil2cpp.so
+          dotnet --roll-forward Major tools/il2cppdumper/Il2CppDumper.dll input_data/libil2cpp.so input_data/global-metadata.dat il2cpp_dump/ || true
           python3 scripts/inspect_unity.py | tee inspect_out/inspect_log.txt
 
       - name: Upload inspection results
