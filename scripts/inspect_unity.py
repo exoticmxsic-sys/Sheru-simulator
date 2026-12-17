@@ -2,7 +2,6 @@
 """Inspect Lion_Man_Body bone-to-UV mapping and level2 HUD Canvas sprites/components."""
 
 from pathlib import Path
-import struct
 import traceback
 from PIL import Image, ImageDraw
 import UnityPy
@@ -15,13 +14,25 @@ def read_safe(obj):
         return None
 
 
+def deref_pptr(p):
+    if not p or not getattr(p, "path_id", 0):
+        return None
+    af = getattr(p, "assetsfile", None) or getattr(p, "assets_file", None)
+    if not af:
+        return None
+    return af.objects.get(p.path_id)
+
+
+def p_loc(p):
+    af = getattr(p, "assetsfile", None) or getattr(p, "assets_file", None)
+    return getattr(af, "name", "?"), getattr(p, "path_id", 0)
+
+
 def get_comp_objs(go):
     res = []
     for cpptr in getattr(go, "m_Component", []):
         p = getattr(cpptr, "component", cpptr)
-        if not p or not getattr(p, "path_id", 0) or not getattr(p, "assets_file", None):
-            continue
-        cobj = p.assets_file.objects.get(p.path_id)
+        cobj = deref_pptr(p)
         if cobj:
             res.append(cobj)
     return res
@@ -46,7 +57,6 @@ def inspect_lion_mesh_uvs(env, out, out_dir: Path):
             if d:
                 tfs[pid] = d
 
-    # Grab Suit White Gold texture for visual overlay
     res_af = env.file.files.get("resources.assets")
     suit_img = None
     if res_af and 96 in res_af.objects:
@@ -69,38 +79,34 @@ def inspect_lion_mesh_uvs(env, out, out_dir: Path):
             continue
 
         mp = getattr(smr, "m_Mesh", None)
-        mesh_pid = getattr(mp, "path_id", 0) if mp else 0
-        mesh_af = getattr(mp, "assets_file", None) if mp else None
-        mesh_key = (getattr(mesh_af, "name", "?"), mesh_pid)
+        mesh_key = p_loc(mp) if mp else ("?", 0)
         mats = []
         for matp in getattr(smr, "m_Materials", []):
-            if matp and matp.path_id and matp.assets_file:
-                mobj = matp.assets_file.objects.get(matp.path_id)
-                md = read_safe(mobj) if mobj else None
+            mobj = deref_pptr(matp)
+            if mobj:
+                md = read_safe(mobj)
                 mats.append(f"{getattr(md, 'm_Name', '?')}[{matp.path_id}]")
 
         bones = []
         for bp in getattr(smr, "m_Bones", []):
-            if bp and bp.path_id and bp.assets_file:
-                bo = bp.assets_file.objects.get(bp.path_id)
-                btf = read_safe(bo) if bo else None
+            bo = deref_pptr(bp)
+            if bo:
+                btf = read_safe(bo)
                 bgid = getattr(getattr(btf, "m_GameObject", None), "path_id", 0) if btf else 0
                 bgo = gos.get(bgid)
                 bones.append(getattr(bgo, "m_Name", f"tf_{bp.path_id}"))
             else:
                 bones.append("NONE")
 
-        out.append(
-            f"SMR go={gname!r}(pid={gpid}) mesh={mesh_key} mats={mats} bones={len(bones)}"
-        )
-        if not mesh_af or not mesh_pid or mesh_key in seen_meshes:
+        out.append(f"SMR go={gname!r}(pid={gpid}) mesh={mesh_key} mats={mats} bones={len(bones)}")
+        mobj = deref_pptr(mp)
+        if not mobj or mesh_key in seen_meshes:
             continue
         seen_meshes.add(mesh_key)
         if bones:
             out.append(f"  bone names: {bones}")
 
-        mobj = mesh_af.objects.get(mesh_pid)
-        mesh = read_safe(mobj) if mobj else None
+        mesh = read_safe(mobj)
         if not mesh:
             continue
 
@@ -110,15 +116,22 @@ def inspect_lion_mesh_uvs(env, out, out_dir: Path):
             mh = MeshHandler(mesh)
             mh.process()
             verts_cnt = getattr(mh, "m_VertexCount", 0)
-            uvs = getattr(mh, "m_UV0", None) or getattr(mh, "m_UVs", [None])[0]
-            indices = mh.get_triangles(0) if hasattr(mh, "get_triangles") else None
-            # Check available attributes on mh
+            uvs = getattr(mh, "m_UV0", None)
+            if uvs is None:
+                m_uvs = getattr(mh, "m_UVs", None)
+                if m_uvs:
+                    uvs = m_uvs[0]
             mh_attrs = [a for a in dir(mh) if not a.startswith("__") and not callable(getattr(mh, a))]
-            out.append(f"  Mesh {mesh.m_Name!r}: submeshes={len(getattr(mesh, 'm_SubMeshes', []))} mh_verts={verts_cnt} attrs={mh_attrs}")
+            out.append(
+                f"  Mesh {mesh.m_Name!r}: submeshes={len(getattr(mesh, 'm_SubMeshes', []))} "
+                f"mh_verts={verts_cnt} attrs={mh_attrs}"
+            )
             for sm_i, sm in enumerate(getattr(mesh, "m_SubMeshes", [])):
-                out.append(f"    submesh[{sm_i}]: firstByte={getattr(sm, 'firstByte', '?')} idxCount={getattr(sm, 'indexCount', '?')} topo={getattr(sm, 'topology', '?')}")
+                out.append(
+                    f"    submesh[{sm_i}]: firstByte={getattr(sm, 'firstByte', '?')} "
+                    f"idxCount={getattr(sm, 'indexCount', '?')} topo={getattr(sm, 'topology', '?')}"
+                )
 
-            # Inspect UV / skin attributes
             v_skin = getattr(mh, "m_Skin", None) or getattr(mesh, "m_Skin", None)
             b_weights = getattr(mh, "m_BoneWeights", None) or getattr(mh, "m_Weights", None)
             b_indices = getattr(mh, "m_BoneIndices", None)
@@ -131,22 +144,17 @@ def inspect_lion_mesh_uvs(env, out, out_dir: Path):
                 s0 = v_skin[0]
                 out.append(f"  m_Skin[0] dir={[x for x in dir(s0) if not x.startswith('_')]} val={s0}")
 
-            if "lion_man_body" in gname.lower() or "Suit White Gold" in str(mats):
-                # Render bone-classified UV map!
+            if ("lion_man_body" in gname.lower() or "Suit White Gold" in str(mats)) and uvs is not None:
                 W, H = 1024, 1024
-                if suit_img is not None:
-                    overlay = suit_img.resize((W, H), Image.BILINEAR).copy()
-                else:
-                    overlay = Image.new("RGBA", (W, H), (30, 30, 30, 255))
+                overlay = suit_img.resize((W, H), Image.BILINEAR).copy() if suit_img else Image.new("RGBA", (W, H), (30, 30, 30, 255))
                 draw_ov = ImageDraw.Draw(overlay, "RGBA")
                 suit_mask = Image.new("L", (W, H), 0)
                 draw_sm = ImageDraw.Draw(suit_mask)
                 skin_mask = Image.new("L", (W, H), 0)
                 draw_sk = ImageDraw.Draw(skin_mask)
 
-                # Classify each bone index into head/fur, hands/fur, or suit/body
                 bone_zone = []
-                for bi, bname in enumerate(bones):
+                for bname in bones:
                     bn = bname.lower()
                     if any(k in bn for k in ("head", "neck", "jaw", "eye", "ear", "nose", "mouth", "mane", "whisker", "brow")):
                         bone_zone.append("HEAD_FUR")
@@ -155,27 +163,27 @@ def inspect_lion_mesh_uvs(env, out, out_dir: Path):
                     else:
                         bone_zone.append("SUIT_BODY")
 
-                # Collect triangles across all submeshes
                 all_tris = []
                 if hasattr(mh, "get_triangles"):
-                    for sm_i in range(len(getattr(mesh, "m_SubMeshes", []))):
-                        ts = mh.get_triangles(sm_i)
-                        if ts:
-                            all_tris.extend(ts)
-                elif getattr(mh, "m_Indices", None):
+                    raw_tris = mh.get_triangles()
+                    # get_triangles() in UnityPy returns list of triangles per submesh OR flat list of triangles
+                    if raw_tris and isinstance(raw_tris[0], (list, tuple)) and raw_tris[0] and isinstance(raw_tris[0][0], (list, tuple)):
+                        for sub in raw_tris:
+                            all_tris.extend(sub)
+                    elif raw_tris:
+                        all_tris.extend(raw_tris)
+                if not all_tris and getattr(mh, "m_Indices", None):
                     idxs = mh.m_Indices
                     all_tris = [(idxs[i], idxs[i + 1], idxs[i + 2]) for i in range(0, len(idxs) - 2, 3)]
 
                 out.append(f"  Total triangles collected: {len(all_tris)}")
 
-                # Determine dominant zone per vertex
                 vert_zone = ["SUIT_BODY"] * verts_cnt
                 if b_indices is not None and b_weights is not None and len(b_indices) >= verts_cnt:
                     for vi in range(verts_cnt):
                         bi_row = b_indices[vi]
                         bw_row = b_weights[vi]
-                        best_z = "SUIT_BODY"
-                        best_w = -1.0
+                        best_z, best_w = "SUIT_BODY", -1.0
                         for k in range(len(bi_row)):
                             bidx = int(bi_row[k])
                             w = float(bw_row[k])
@@ -187,28 +195,21 @@ def inspect_lion_mesh_uvs(env, out, out_dir: Path):
                     for vi in range(verts_cnt):
                         inf = v_skin[vi]
                         bi0 = int(getattr(inf, "boneIndex[0]", 0))
-                        # Also check weights list/tuple if present
                         if hasattr(inf, "boneIndex") and hasattr(inf, "weight"):
-                            bi_list = inf.boneIndex
-                            bw_list = inf.weight
+                            bi_list, bw_list = inf.boneIndex, inf.weight
                             best_k = max(range(len(bw_list)), key=lambda k: bw_list[k])
                             bi0 = int(bi_list[best_k])
                         vert_zone[vi] = bone_zone[bi0] if 0 <= bi0 < len(bone_zone) else "SUIT_BODY"
                 else:
                     out.append("  WARNING: Could not map vertex bone weights!")
 
-                # Unity UV v=0 is bottom, PIL y=0 is top!
                 def uv_to_px(u, v):
-                    # Wrap into [0,1] if slight tiling
                     u_w = u % 1.0 if (u < -0.05 or u > 1.05) else u
                     v_w = v % 1.0 if (v < -0.05 or v > 1.05) else v
                     return (u_w * (W - 1), (1.0 - v_w) * (H - 1))
 
-                # Also check both v-flip orientations just in case UnityPy PNG vs UV!
                 counts = {"HEAD_FUR": 0, "HAND_FUR": 0, "SUIT_BODY": 0}
                 for tri in all_tris:
-                    if isinstance(tri, (int,)):
-                        continue
                     v0, v1, v2 = int(tri[0]), int(tri[1]), int(tri[2])
                     zs = [vert_zone[v0], vert_zone[v1], vert_zone[v2]]
                     if "HEAD_FUR" in zs:
@@ -269,29 +270,30 @@ def inspect_level2_hud(env, out, out_dir: Path):
             tf_children.setdefault(par, []).append(tpid)
 
     def resolve_sprite(pptr):
-        if not pptr or not getattr(pptr, "path_id", 0) or not getattr(pptr, "assets_file", None):
+        sobj = deref_pptr(pptr)
+        if not sobj:
             return None
-        sobj = pptr.assets_file.objects.get(pptr.path_id)
-        sd = read_safe(sobj) if sobj else None
+        sd = read_safe(sobj)
         if not sd:
-            return f"Sprite[{pptr.assets_file.name}:{pptr.path_id}]"
+            return f"Sprite{p_loc(pptr)}"
         rd = getattr(sd, "m_RD", None)
         tp = getattr(rd, "texture", None) if rd else None
         tex_desc = "?"
-        if tp and getattr(tp, "path_id", 0) and getattr(tp, "assets_file", None):
-            tobj = tp.assets_file.objects.get(tp.path_id)
-            td = read_safe(tobj) if tobj else None
-            tex_desc = f"{getattr(td, 'm_Name', '?')}({tp.assets_file.name}[{tp.path_id}])"
+        tobj = deref_pptr(tp)
+        if tobj:
+            td = read_safe(tobj)
+            loc = p_loc(tp)
+            tex_desc = f"{getattr(td, 'm_Name', '?')}({loc[0]}[{loc[1]}])"
         return f"Sprite({sd.m_Name!r} -> {tex_desc})"
 
     def resolve_tex(pptr):
-        if not pptr or not getattr(pptr, "path_id", 0) or not getattr(pptr, "assets_file", None):
+        tobj = deref_pptr(pptr)
+        if not tobj:
             return None
-        tobj = pptr.assets_file.objects.get(pptr.path_id)
-        td = read_safe(tobj) if tobj else None
-        return f"Tex({getattr(td, 'm_Name', '?')} {pptr.assets_file.name}[{pptr.path_id}])"
+        td = read_safe(tobj)
+        loc = p_loc(pptr)
+        return f"Tex({getattr(td, 'm_Name', '?')} {loc[0]}[{loc[1]}])"
 
-    # Find Canvas roots
     canvas_gos = []
     for gpid, go in gos.items():
         for cobj in get_comp_objs(go):
@@ -336,7 +338,6 @@ def inspect_level2_hud(env, out, out_dir: Path):
                 if txt is not None:
                     parts.append(f"Text={str(txt)[:40]!r}")
         if parts or depth <= 2:
-            # size from RectTransform
             sd = getattr(tf, "m_SizeDelta", None)
             ap = getattr(tf, "m_AnchoredPosition", None)
             sz = f"pos=({ap.x:.0f},{ap.y:.0f}) sz=({sd.x:.0f}x{sd.y:.0f})" if (sd and ap) else ""
@@ -350,7 +351,6 @@ def inspect_level2_hud(env, out, out_dir: Path):
             out.append(f"\n[CANVAS {gos[cg].m_Name!r} go={cg}]")
             walk_ui(tpid, 0, 7)
 
-    # Save any extra HUD textures (Pause, StoneLiftIcon, StoneThrowIcon, paused-bg_, Unity UI sprites)
     extra_hud = out_dir / "hud_extra"
     extra_hud.mkdir(parents=True, exist_ok=True)
     for fname in ("resources.assets", "sharedassets2.assets"):
