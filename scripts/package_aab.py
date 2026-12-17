@@ -32,7 +32,7 @@ def map_entry_path(name: str) -> str:
 
 
 def should_store_uncompressed(name: str) -> bool:
-    return name.startswith("assets/bin/Data/") or name.endswith(".so")
+    return name.startswith("assets/bin/Data/")
 
 
 def main() -> None:

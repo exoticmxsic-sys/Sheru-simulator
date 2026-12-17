@@ -1,8 +1,7 @@
 {
   "compression": {
     "uncompressedGlob": [
-      "assets/bin/Data/**",
-      "lib/**/*.so"
+      "assets/bin/Data/**"
     ]
   }
 }

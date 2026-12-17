@@ -381,9 +381,9 @@ def patch_unity_bundle(
                 print(f"[UnityPy] Preserved untouched {fname} byte-for-byte ({len(raw_bytes)} bytes)")
 
     if modified:
-        out_bytes = env.file.save(packer="original")
+        out_bytes = env.file.save(packer="lz4")
         bundle_path.write_bytes(out_bytes)
-        print(f"[UnityPy] Saved {bundle_path} with original packer ({len(out_bytes)} bytes, dirty={sorted(dirty_files)})")
+        print(f"[UnityPy] Saved {bundle_path} with lz4 packer ({len(out_bytes)} bytes, dirty={sorted(dirty_files)})")
     return modified
 
 
