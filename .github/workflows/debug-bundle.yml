@@ -20,16 +20,15 @@ jobs:
           cp decoded/assets/bin/Data/data.unity3d orig_data.unity3d
 
           python3 - <<'PY'
-          import UnityPy
+          import UnityPy, inspect
+          from UnityPy.export import Texture2DConverter
+          print("Texture2D.save src:")
           env = UnityPy.load("orig_data.unity3d")
-          print("ORIG dataflags:", hex(env.file.dataflags), "block_info_flags:", hex(env.file._block_info_flags))
-          for name, f in env.file.files.items():
-              if hasattr(f, "reader"):
-                  print(f"  {name}: type={type(f).__name__}, flags={f.flags}, len={f.reader.Length}, view_len={len(f.reader.bytes) if hasattr(f.reader,'bytes') else 'N/A'}")
           sa0 = env.file.files["sharedassets0.assets"]
-          for pid in (14, 16, 19, 10):
-              d = sa0.objects[pid].read()
-              print(f"  sa0 pid={pid} ({d.m_Name}): fmt={d.m_TextureFormat}, mips={d.m_MipCount}, w={d.m_Width}, h={d.m_Height}, stream={getattr(d.m_StreamData,'path','')}")
+          d = sa0.objects[14].read()
+          print("ORIG sa0[14] typetree keys:", {k: v for k, v in sa0.objects[14].read_typetree().items() if k != "image data"})
+          print("Texture2D class:", inspect.getsource(type(d).save))
+          print("set_image:", inspect.getsource(type(d).set_image))
           PY
 
           python3 scripts/patch_unity_data.py --decoded-dir decoded --config config/sdk_config.json --icon-path assets_branding/app_icon_1024.jpg --loading-bg assets_branding/loading_gta_bg.jpg --menu-bg assets_branding/mainmenu_mansion_bg.jpg
@@ -37,11 +36,7 @@ jobs:
           python3 - <<'PY'
           import UnityPy
           env = UnityPy.load("decoded/assets/bin/Data/data.unity3d")
-          print("NEW dataflags:", hex(env.file.dataflags), "block_info_flags:", hex(env.file._block_info_flags))
-          for name, f in env.file.files.items():
-              print(f"  NEW {name}: type={type(f).__name__}, flags={f.flags}, objs={len(f.objects) if hasattr(f,'objects') else 'raw'}")
           sa0 = env.file.files["sharedassets0.assets"]
-          for pid in (14, 16, 19, 10):
-              d = sa0.objects[pid].read()
-              print(f"  NEW sa0 pid={pid} ({d.m_Name}): fmt={d.m_TextureFormat}, mips={d.m_MipCount}, data_len={len(d.image_data)}, stream={getattr(d.m_StreamData,'path','')}")
+          print("NEW sa0[14] typetree:", {k: v for k, v in sa0.objects[14].read_typetree().items() if k != "image data"})
+          print("NEW sa0[19] typetree:", {k: v for k, v in sa0.objects[19].read_typetree().items() if k != "image data"})
           PY
