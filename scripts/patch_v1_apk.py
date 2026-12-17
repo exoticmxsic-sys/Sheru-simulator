@@ -171,8 +171,16 @@ def cleanup_decoded_base(decoded: Path, cfg: dict, final_pkg: str) -> None:
         c2.unlink()
         print("[pairip] Deleted classes2.dex")
     for p in decoded.glob("res/xml/splits*.xml"):
+        stem = p.stem
         p.unlink()
         print(f"[splits] Removed {p}")
+        pub = decoded / "res/values/public.xml"
+        if pub.exists():
+            ptxt = pub.read_text(encoding="utf-8", errors="replace")
+            ntxt = re.sub(rf'^\s*<public[^>]*type="xml"[^>]*name="{re.escape(stem)}"[^>]*/>\s*\n?', "", ptxt, flags=re.MULTILINE)
+            if ntxt != ptxt:
+                pub.write_text(ntxt, encoding="utf-8")
+                print(f"[splits] Removed {stem} entry from public.xml")
 
     # Regenerate Unity app & build GUIDs
     app_guid = decoded / "assets/bin/Data/unity_app_guid"
