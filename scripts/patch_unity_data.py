@@ -65,13 +65,9 @@ def patch_unity_aligned_string(raw: bytes, old_str: str, new_str: str) -> tuple[
     old_b = old_str.encode("utf-8")
     new_b = new_str.encode("utf-8")
     old_pad = (4 - (len(old_b) % 4)) % 4
-    old_total = 4 + len(old_b) + old_pad
-    if len(new_b) > len(old_b) + old_pad:
-        return raw, False
-    new_len = len(new_b)
-    new_pad_bytes = old_total - 4 - new_len
+    new_pad = (4 - (len(new_b) % 4)) % 4
     old_pattern = struct.pack("<I", len(old_b)) + old_b + (b"\x00" * old_pad)
-    new_pattern = struct.pack("<I", new_len) + new_b + (b"\x00" * new_pad_bytes)
+    new_pattern = struct.pack("<I", len(new_b)) + new_b + (b"\x00" * new_pad)
     if old_pattern in raw:
         return raw.replace(old_pattern, new_pattern), True
     return raw, False
@@ -384,6 +380,25 @@ def patch_unity_bundle(
         out_bytes = env.file.save(packer="lz4")
         bundle_path.write_bytes(out_bytes)
         print(f"[UnityPy] Saved {bundle_path} with lz4 packer ({len(out_bytes)} bytes, dirty={sorted(dirty_files)})")
+
+        # Self-verify reloaded bundle integrity
+        verify_env = UnityPy.load(str(bundle_path))
+        for fname in ("level2", "sharedassets2.assets"):
+            vaf = verify_env.file.files.get(fname)
+            vaf.reader.Position = 0
+            vbytes = vaf.reader.read_bytes(vaf.reader.Length)
+            assert vbytes == orig_raw_files[fname][1], f"{fname} bytes drifted!"
+        v_sa0 = verify_env.file.files["sharedassets0.assets"]
+        for pid in (8, 9, 10, 14, 15, 16, 17, 19, 23, 24, 25):
+            assert v_sa0.objects[pid].read().image.size[0] > 0
+        v_sa1 = verify_env.file.files["sharedassets1.assets"]
+        for pid in (24, 27, 33, 56, 57):
+            assert v_sa1.objects[pid].read().image.size[0] > 0
+        v_l1 = verify_env.file.files["level1"]
+        for pid in (1605, 1799, 1846):
+            tt = v_l1.objects[pid].read_typetree()
+            assert tt, f"level1 MB {pid} typetree failed"
+        print("[UnityPy] Self-verification PASSED (textures decode, level1 typetrees valid, level2 exact match)")
     return modified
 
 
