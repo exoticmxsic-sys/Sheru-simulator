@@ -1,0 +1,42 @@
+name: Inspect Next Version APKs (v1)
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  inspect_v1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          python3 -m pip install --quiet UnityPy Pillow
+          sudo apt-get update -qq && sudo apt-get install -y -qq apktool
+
+      - name: Download v1-next-apks & inspect manifest + Unity 6 bundles
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p v1_in v1_data inspect_v1_out
+          gh release download "v1-next-apks" --dir v1_in
+          ls -lh v1_in/
+
+          apktool d -f -o v1_apktool v1_in/base.apk
+          cp v1_apktool/AndroidManifest.xml inspect_v1_out/AndroidManifest.xml
+          cp v1_apktool/apktool.yml inspect_v1_out/apktool.yml
+          head -n 80 v1_apktool/AndroidManifest.xml || true
+
+          unzip -p v1_in/base.apk "assets/bin/Data/Managed/Metadata/global-metadata.dat" > v1_data/global-metadata.dat
+          unzip -p v1_in/split_UnityTextureCompressionsAssetPack.config.astc.apk "assets/bin/Data/data.unity3d" > v1_data/data.unity3d
+          unzip -p v1_in/split_UnityDataAssetPack.config.astc.apk "assets/bin/Data/datapack.unity3d" > v1_data/datapack.unity3d
+
+          python3 scripts/inspect_v1.py | tee inspect_v1_out/run.log
+
+      - name: Upload v1 inspection results
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-v1-inspect-results
+          path: inspect_v1_out/
+          retention-days: 3
