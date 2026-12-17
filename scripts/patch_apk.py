@@ -74,6 +74,14 @@ def patch_manifest(
     old_pkg = root.get("package", "")
     print(f"[manifest] Original package: {old_pkg}")
 
+    for split_root_attr in (
+        f"{{{ANDROID_NS}}}requiredSplitTypes",
+        f"{{{ANDROID_NS}}}splitTypes",
+    ):
+        if split_root_attr in root.attrib:
+            del root.attrib[split_root_attr]
+            print(f"[manifest] Removed manifest attr: {split_root_attr}")
+
     if version_code:
         root.set(f"{{{ANDROID_NS}}}versionCode", version_code)
     if version_name:

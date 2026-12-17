@@ -76,8 +76,9 @@ jobs:
 
           if [ -f tools/il2cppdumper/Il2CppDumper.dll ]; then
             mkdir -p tmp_meta
+            [ -f tools/il2cppdumper/config.json ] && sed -i 's/"RequireAnyKey": *true/"RequireAnyKey": false/' tools/il2cppdumper/config.json
             unzip -p input/base.apk "assets/bin/Data/Managed/Metadata/global-metadata.dat" > tmp_meta/global-metadata.dat
-            echo "" | dotnet --roll-forward Major tools/il2cppdumper/Il2CppDumper.dll split_extracted/lib/arm64-v8a/libil2cpp.so tmp_meta/global-metadata.dat il2cpp_dump/ || true
+            dotnet --roll-forward Major tools/il2cppdumper/Il2CppDumper.dll split_extracted/lib/arm64-v8a/libil2cpp.so tmp_meta/global-metadata.dat il2cpp_dump/ || true
             ls -lh il2cpp_dump/ || true
           fi
 
@@ -117,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          java -Xmx4g -jar tools/apktool.jar b --use-aapt2 -o out/rebuilt-binary.apk decoded
+          java -Xmx4g -jar tools/apktool.jar b --aapt "$AAPT2_BIN" -o out/rebuilt-binary.apk decoded
           "$AAPT2_BIN" convert --output-format proto -o out/rebuilt-proto.apk out/rebuilt-binary.apk
           python3 scripts/package_aab.py --proto-apk out/rebuilt-proto.apk --out-module out/base.zip
           java -Xmx4g -jar tools/bundletool.jar build-bundle --modules=out/base.zip --output=out/sheru-simulator-unsigned.aab
