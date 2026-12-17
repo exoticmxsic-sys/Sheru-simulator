@@ -44,7 +44,7 @@ jobs:
       - name: Install tools (apktool, bundletool, Il2CppDumper, UnityPy, Pillow)
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet UnityPy Pillow numpy
+          python3 -m pip install --quiet UnityPy Pillow numpy fsb5
           mkdir -p tools
           APKTOOL_VER="3.0.3"
           curl -fsSL -o tools/apktool.jar "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar"
@@ -58,14 +58,15 @@ jobs:
           echo "AAPT2_BIN=$AAPT2_BIN" >> "$GITHUB_ENV"
           "$AAPT2_BIN" version
 
-      - name: Download source APKs from release
+      - name: Download source APKs & Hindi voice pack from release
         env:
           GH_TOKEN: ${{ secrets.GH_PAT_TOKEN }}
           TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          mkdir -p input
-          gh release download "$TAG" --pattern "base.apk" --pattern "split_config.arm64_v8a.apk" --dir input
+          mkdir -p input assets_voices
+          gh release download "$TAG" --pattern "base.apk" --pattern "split_config.arm64_v8a.apk" --pattern "voices-pack.zip" --dir input
+          unzip -q input/voices-pack.zip -d assets_voices
           ls -lh input/
 
       - name: Extract split native libs & run Il2CppDumper backup
@@ -83,7 +84,7 @@ jobs:
             ls -lh il2cpp_dump/ || true
           fi
 
-      - name: Decode base.apk with apktool, merge arm64-v8a libs, and patch branding & icons
+      - name: Decode base.apk with apktool, merge arm64-v8a libs, and patch branding, icons, dialogues & voices
         env:
           APP_NAME: ${{ inputs.app_name }}
           COMPANY_NAME: ${{ inputs.company_name }}
@@ -118,9 +119,21 @@ jobs:
             --icon-path assets_branding/app_icon_1024.jpg \
             --loading-bg assets_branding/loading_gta_bg.jpg \
             --menu-bg assets_branding/mainmenu_mansion_bg.jpg \
+            --dialogue-pack config/dialogue_pack.json \
+            --voices-dir assets_voices \
             --app-name "$APP_NAME" \
             --company-name "$COMPANY_NAME" \
             --new-package "$NEW_PKG"
+
+          if [ -f tools/il2cppdumper/Il2CppDumper.dll ]; then
+            mkdir -p il2cpp_dump_verify
+            dotnet --roll-forward Major tools/il2cppdumper/Il2CppDumper.dll \
+              decoded/lib/arm64-v8a/libil2cpp.so \
+              decoded/assets/bin/Data/Managed/Metadata/global-metadata.dat \
+              il2cpp_dump_verify/
+            grep -q "Aji sunte ho" il2cpp_dump_verify/stringliteral.json
+            echo "[Verify] Patched global-metadata.dat parsed cleanly by Il2CppDumper!"
+          fi
 
           python3 scripts/apply_branding_icons.py \
             --decoded-dir decoded \

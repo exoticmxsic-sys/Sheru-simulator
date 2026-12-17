@@ -215,6 +215,8 @@ def patch_unity_bundle(
     icon_path: Path,
     loading_bg_path: Path,
     menu_bg_path: Path,
+    dialogue_pack: dict | None = None,
+    voices_dir: Path | None = None,
 ) -> int:
     import UnityPy
     from UnityPy.streams import EndianBinaryWriter
@@ -317,9 +319,12 @@ def patch_unity_bundle(
         ("TIP: Land two punches to unleash a powerful ground smash and knock nearby gorillas away!",
          "SHERU X TIP: Chain two heavy punches for a shockwave smash against rivals!"),
         ("Sheru Bhai's son is here! Call him, take him along or send him to school.",
-         "Sheru X's son is here! Call him, take him along or send him to school."),
+         "Veer is here! Call him, take him along or drop him off at school."),
         ("Sheru Bhai's little son has arrived! Summon him, bring him along, or drop him off at school.",
-         "Sheru X's little son has arrived! Summon him, bring him along, or drop him off at school."),
+         "Veer has arrived! Summon him, bring him along, or drop him off at school."),
+        ("Chhotu Sheru", "Veer"),
+        ("Chhota Sheru", "Veer"),
+        ("Sherni Begum", "Rani"),
         ("Update 1.0.14", "Update 1.0"),
         ("08 December 2026", "X LLC Official"),
         ("Sheru Bhai Game Life Simulator", app_name),
@@ -375,17 +380,32 @@ def patch_unity_bundle(
         recolor_map_and_buildings,
         safe_swap_buildings_and_landmarks,
     )
+    from patch_audio_and_dialogue import (
+        patch_level2_family_names,
+        patch_audio_clips_and_resources,
+    )
 
     ep_cnt = remove_eyepatches(env, dirty_files)
     ch_cnt = recolor_characters(env, dirty_files)
     hud_cnt = redesign_hud_and_joystick(env, dirty_files)
     map_tex_cnt = recolor_map_and_buildings(env, dirty_files)
     map_swap_cnt = safe_swap_buildings_and_landmarks(env, dirty_files)
+    l2_name_cnt = patch_level2_family_names(env, dirty_files)
+    audio_cnt = 0
+    if dialogue_pack and voices_dir:
+        audio_cnt = patch_audio_clips_and_resources(
+            env,
+            bundle_path.parent,
+            voices_dir,
+            dialogue_pack,
+            dirty_files,
+        )
     print(
         f"[UnityPy] Overhaul summary: eyepatches={ep_cnt}, chars={ch_cnt}, "
-        f"hud={hud_cnt}, map_tex={map_tex_cnt}, map_swaps={map_swap_cnt}"
+        f"hud={hud_cnt}, map_tex={map_tex_cnt}, map_swaps={map_swap_cnt}, "
+        f"l2_names={l2_name_cnt}, audio={audio_cnt}"
     )
-    modified += ep_cnt + ch_cnt + hud_cnt + map_tex_cnt + map_swap_cnt
+    modified += ep_cnt + ch_cnt + hud_cnt + map_tex_cnt + map_swap_cnt + l2_name_cnt + audio_cnt
 
     # Restore exact original raw bytes for EVERY untouched SerializedFile
     for fname, (flags, raw_bytes) in orig_raw_files.items():
@@ -419,6 +439,10 @@ def patch_unity_bundle(
         v_sa2 = verify_env.file.files["sharedassets2.assets"]
         for pid in (824, 740, 851, 927, 961, 776, 703, 625, 855):
             assert v_sa2.objects[pid].read().image.size[0] > 0
+        if audio_cnt > 0:
+            for apid in (1789, 1839, 1952, 2012):
+                ac = v_sa2.objects[apid].read_typetree()
+                assert ac["m_CompressionFormat"] == 0 and ac["m_Resource"]["m_Size"] > 68, f"AudioClip {apid} invalid"
 
         v_res = verify_env.file.files["resources.assets"]
         for pid in (96, 122, 167, 231):
@@ -434,7 +458,7 @@ def patch_unity_bundle(
             if ep_pid in v_l2.objects:
                 assert v_l2.objects[ep_pid].read_typetree().get("m_IsActive") is False, f"Eye patch {ep_pid} still active"
 
-        print("[UnityPy] Self-verification PASSED (textures decode, level1 MBs valid, level2 eye-patches disabled & reloaded)")
+        print("[UnityPy] Self-verification PASSED (textures decode, audio FSB5 valid, level1 MBs valid, level2 eye-patches disabled)")
     return modified
 
 
@@ -445,6 +469,8 @@ def main() -> None:
     parser.add_argument("--icon-path", default="assets_branding/app_icon_1024.jpg")
     parser.add_argument("--loading-bg", default="assets_branding/loading_gta_bg.jpg")
     parser.add_argument("--menu-bg", default="assets_branding/mainmenu_mansion_bg.jpg")
+    parser.add_argument("--dialogue-pack", default="config/dialogue_pack.json")
+    parser.add_argument("--voices-dir", default="assets_voices")
     parser.add_argument("--app-name", default="")
     parser.add_argument("--company-name", default="")
     parser.add_argument("--new-package", default="")
@@ -458,10 +484,18 @@ def main() -> None:
     if args.new_package.strip():
         cfg["package_name"] = args.new_package.strip()
 
+    dialogue_pack = None
+    dp_path = Path(args.dialogue_pack)
+    if dp_path.exists():
+        dialogue_pack = json.loads(dp_path.read_text(encoding="utf-8"))
+
     decoded = Path(args.decoded_dir)
     meta = decoded / "assets/bin/Data/Managed/Metadata/global-metadata.dat"
     if meta.exists():
         patch_global_metadata(meta, cfg)
+        if dialogue_pack:
+            from patch_audio_and_dialogue import patch_global_metadata_dialogues
+            patch_global_metadata_dialogues(meta, dialogue_pack)
 
     bundle = decoded / "assets/bin/Data/data.unity3d"
     if bundle.exists():
@@ -471,6 +505,8 @@ def main() -> None:
             Path(args.icon_path),
             Path(args.loading_bg),
             Path(args.menu_bg),
+            dialogue_pack=dialogue_pack,
+            voices_dir=Path(args.voices_dir) if args.voices_dir else None,
         )
 
 

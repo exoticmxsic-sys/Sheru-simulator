@@ -25,3 +25,6 @@ out/
 tmp/
 decoded/
 il2cpp_dump/
+il2cpp_dump_verify/
+assets_voices/
+__pycache__/
