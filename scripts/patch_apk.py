@@ -128,10 +128,10 @@ def patch_apktool_yml(yml_path: Path, version_code: str, version_name: str) -> N
         return
     text = yml_path.read_text(encoding="utf-8")
     if version_code:
-        text = re.sub(r"versionCode:\s*['\"]?\d+['\"]?", f"versionCode: '{version_code}'", text)
+        text = re.sub(r"versionCode:\s*['\"]?\d+['\"]?", f"versionCode: {version_code}", text)
         print(f"[apktool.yml] Set versionCode={version_code}")
     if version_name:
-        text = re.sub(r"versionName:\s*.*", f"versionName: '{version_name}'", text)
+        text = re.sub(r"versionName:\s*.*", f"versionName: {version_name}", text)
         print(f"[apktool.yml] Set versionName={version_name}")
     yml_path.write_text(text, encoding="utf-8")
 

@@ -5,13 +5,13 @@ import argparse
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-MIPMAP_SIZES = {
-    "mipmap-ldpi-v4": 36,
-    "mipmap-mdpi-v4": 48,
-    "mipmap-hdpi-v4": 72,
-    "mipmap-xhdpi-v4": 96,
-    "mipmap-xxhdpi-v4": 144,
-    "mipmap-xxxhdpi-v4": 192,
+MIPMAP_DENSITIES = {
+    "ldpi": 36,
+    "mdpi": 48,
+    "hdpi": 72,
+    "xhdpi": 96,
+    "xxhdpi": 144,
+    "xxxhdpi": 192,
 }
 
 
@@ -27,7 +27,6 @@ def make_circle_icon(img: Image.Image, size: int) -> Image.Image:
 
 def make_banner(img: Image.Image, width: int = 320, height: int = 180) -> Image.Image:
     src = img.convert("RGBA")
-    # Center-crop 16:9 from the square icon for TV banner
     w, h = src.size
     crop_h = int(w * height / width)
     top = max(0, (h - crop_h) // 2)
@@ -50,9 +49,16 @@ def main() -> None:
     src = Image.open(src_path).convert("RGBA")
     updated = 0
 
-    for folder, px in MIPMAP_SIZES.items():
-        d = decoded / "res" / folder
-        if not d.exists():
+    for d in sorted(decoded.glob("res/mipmap-*")):
+        if not d.is_dir():
+            continue
+        px = next((sz for dens, sz in MIPMAP_DENSITIES.items() if dens in d.name), None)
+        # Ensure xxxhdpi doesn't match xxhdpi or hdpi substring
+        for dens in ("xxxhdpi", "xxhdpi", "xhdpi", "hdpi", "mdpi", "ldpi"):
+            if f"-{dens}" in d.name:
+                px = MIPMAP_DENSITIES[dens]
+                break
+        if px is None:
             continue
         sq_path = d / "app_icon.png"
         if sq_path.exists():

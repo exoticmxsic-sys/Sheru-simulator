@@ -105,6 +105,10 @@ def patch_unity_bundle(bundle_path: Path, app_name: str, company_name: str, new_
                 mname = getattr(data, "m_Name", "")
                 if any(k in mname.lower() for k in keywords):
                     print(f"[UnityPy] {tname}: {mname!r} (path_id={obj.path_id})")
+                if tname == "Texture2D" and mname in ("logo", "sheru-lion-crest", "Gangster_background_panel_2K_202607210925_"):
+                    tex_dir = Path("backup/textures")
+                    tex_dir.mkdir(parents=True, exist_ok=True)
+                    data.image.save(tex_dir / f"{mname}_{obj.path_id}.png")
             except Exception:
                 pass
         elif tname in ("MonoBehaviour", "TextAsset"):
