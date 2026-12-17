@@ -105,6 +105,7 @@ jobs:
 
           python3 scripts/patch_apk.py \
             --decoded-dir decoded \
+            --config config/sdk_config.json \
             --app-name "$APP_NAME" \
             --company-name "$COMPANY_NAME" \
             --new-package "$NEW_PKG" \
@@ -113,6 +114,8 @@ jobs:
 
           python3 scripts/patch_unity_data.py \
             --decoded-dir decoded \
+            --config config/sdk_config.json \
+            --icon-path assets_branding/app_icon_1024.jpg \
             --app-name "$APP_NAME" \
             --company-name "$COMPANY_NAME" \
             --new-package "$NEW_PKG"

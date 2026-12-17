@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Patch decoded apktool output: update branding, strip split metadata, and optionally rename package."""
+"""Patch decoded APK resources, manifest, SDK configs, GUIDs, and version metadata."""
 
 import argparse
-import os
+import json
 import re
+import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -19,8 +20,10 @@ SPLIT_META_NAMES = {
 }
 
 
-def patch_strings_xml(decoded_dir: Path, app_name: str, company_name: str) -> int:
-    """Update app name and company branding in res/values*/strings.xml."""
+def patch_strings_xml(decoded_dir: Path, cfg: dict) -> int:
+    app_name = cfg["app_name"]
+    company_name = cfg["company_name"]
+    fb = cfg["firebase"]
     replacements = [
         ("Sheru Bhai Game Life Simulator", app_name),
         ("Sheru Bhai", app_name),
@@ -28,19 +31,29 @@ def patch_strings_xml(decoded_dir: Path, app_name: str, company_name: str) -> in
         ("PrimElite Game", company_name),
         ("PrimElite", company_name),
     ]
+    string_tag_overrides = {
+        "app_name": app_name,
+        "project_id": fb["project_id"],
+        "google_storage_bucket": fb["storage_bucket"],
+        "gcm_defaultSenderId": fb["project_number"],
+        "google_app_id": fb["mobilesdk_app_id"],
+        "google_api_key": fb["api_key"],
+        "google_crash_reporting_api_key": fb["api_key"],
+    }
+
     changed = 0
     for xml_path in sorted(decoded_dir.glob("res/values*/strings.xml")):
         text = xml_path.read_text(encoding="utf-8", errors="replace")
         orig = text
         for old, new in replacements:
             text = text.replace(old, new)
-        # Also ensure <string name="app_name"> is explicitly set in default strings.xml
         if xml_path.parent.name == "values":
-            text = re.sub(
-                r'(<string\s+name="app_name"[^>]*>)([^<]*)(</string>)',
-                rf"\g<1>{app_name}\g<3>",
-                text,
-            )
+            for key, val in string_tag_overrides.items():
+                text = re.sub(
+                    rf'(<string\s+name="{re.escape(key)}"[^>]*>)([^<]*)(</string>)',
+                    rf"\g<1>{val}\g<3>",
+                    text,
+                )
         if text != orig:
             xml_path.write_text(text, encoding="utf-8")
             print(f"[strings] Updated {xml_path}")
@@ -49,7 +62,6 @@ def patch_strings_xml(decoded_dir: Path, app_name: str, company_name: str) -> in
 
 
 def absolutize_component_names(app_elem: ET.Element, old_pkg: str) -> None:
-    """Ensure relative component names ('.Foo' or 'Foo') stay valid if package attribute changes."""
     name_attr = f"{{{ANDROID_NS}}}name"
     for tag in ("activity", "activity-alias", "service", "receiver", "provider"):
         for elem in app_elem.findall(tag):
@@ -64,11 +76,11 @@ def absolutize_component_names(app_elem: ET.Element, old_pkg: str) -> None:
 
 def patch_manifest(
     manifest_path: Path,
+    cfg: dict,
     new_package: str = "",
     version_code: str = "",
     version_name: str = "",
 ) -> str:
-    """Strip split-APK flags, optionally rename package + authorities, and return final package."""
     tree = ET.parse(manifest_path)
     root = tree.getroot()
     old_pkg = root.get("package", "")
@@ -80,7 +92,6 @@ def patch_manifest(
     ):
         if split_root_attr in root.attrib:
             del root.attrib[split_root_attr]
-            print(f"[manifest] Removed manifest attr: {split_root_attr}")
 
     if version_code and f"{{{ANDROID_NS}}}versionCode" in root.attrib:
         root.set(f"{{{ANDROID_NS}}}versionCode", version_code)
@@ -92,14 +103,16 @@ def patch_manifest(
         split_attr = f"{{{ANDROID_NS}}}isSplitRequired"
         if split_attr in app_elem.attrib:
             del app_elem.attrib[split_attr]
-            print("[manifest] Removed android:isSplitRequired")
 
-        # Remove Play Store split/stamp meta-data tags so standalone bundle works cleanly
+        name_attr = f"{{{ANDROID_NS}}}name"
+        val_attr = f"{{{ANDROID_NS}}}value"
         for meta in list(app_elem.findall("meta-data")):
-            mname = meta.get(f"{{{ANDROID_NS}}}name", "")
+            mname = meta.get(name_attr, "")
             if mname in SPLIT_META_NAMES:
                 app_elem.remove(meta)
-                print(f"[manifest] Removed meta-data: {mname}")
+            elif mname == "com.google.android.gms.ads.APPLICATION_ID":
+                meta.set(val_attr, cfg["admob"]["app_id"])
+                print(f"[manifest] Updated AdMob APPLICATION_ID -> {cfg['admob']['app_id']}")
 
         if new_package and new_package != old_pkg:
             absolutize_component_names(app_elem, old_pkg)
@@ -108,65 +121,122 @@ def patch_manifest(
                 auth = prov.get(auth_attr)
                 if auth and old_pkg in auth:
                     prov.set(auth_attr, auth.replace(old_pkg, new_package))
-            # Also update custom permissions/uses-permission tied to old_pkg
             for tag in ("permission", "uses-permission"):
                 for perm in root.findall(tag):
-                    pname = perm.get(f"{{{ANDROID_NS}}}name")
+                    pname = perm.get(name_attr)
                     if pname and pname.startswith(old_pkg + "."):
-                        perm.set(f"{{{ANDROID_NS}}}name", pname.replace(old_pkg, new_package, 1))
+                        perm.set(name_attr, pname.replace(old_pkg, new_package, 1))
 
             root.set("package", new_package)
-            print(f"[manifest] Updated package to: {new_package}")
+            print(f"[manifest] Updated package -> {new_package}")
 
     tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
     return root.get("package", old_pkg)
 
 
 def patch_apktool_yml(yml_path: Path, version_code: str, version_name: str) -> None:
-    """Update versionCode/versionName in apktool.yml when overrides are specified."""
     if not yml_path.exists() or (not version_code and not version_name):
         return
     text = yml_path.read_text(encoding="utf-8")
     if version_code:
         text = re.sub(r"versionCode:\s*['\"]?\d+['\"]?", f"versionCode: {version_code}", text)
-        print(f"[apktool.yml] Set versionCode={version_code}")
     if version_name:
         text = re.sub(r"versionName:\s*.*", f"versionName: {version_name}", text)
-        print(f"[apktool.yml] Set versionName={version_name}")
     yml_path.write_text(text, encoding="utf-8")
+    print(f"[apktool.yml] Set versionCode={version_code}, versionName={version_name}")
 
 
-def patch_google_services(decoded: Path, new_package: str) -> None:
+def patch_sdk_files(decoded: Path, cfg: dict, final_pkg: str) -> None:
+    # 1. Firebase google-services-desktop.json
     gs = decoded / "assets/google-services-desktop.json"
-    if gs.exists() and new_package:
-        text = gs.read_text(encoding="utf-8")
-        new_text = text.replace("com.peg.gangster.game.crime.game", new_package)
-        if new_text != text:
-            gs.write_text(new_text, encoding="utf-8")
-            print(f"[google-services] Updated package_name -> {new_package}")
+    if gs.exists():
+        fb = cfg["firebase"]
+        doc = {
+            "project_info": {
+                "project_number": fb["project_number"],
+                "project_id": fb["project_id"],
+                "storage_bucket": fb["storage_bucket"],
+            },
+            "client": [
+                {
+                    "client_info": {
+                        "mobilesdk_app_id": fb["mobilesdk_app_id"],
+                        "android_client_info": {"package_name": final_pkg},
+                    },
+                    "oauth_client": [],
+                    "api_key": [{"current_key": fb["api_key"]}],
+                    "services": {"appinvite_service": {"other_platform_oauth_client": []}},
+                }
+            ],
+            "configuration_version": "1",
+        }
+        gs.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        print(f"[sdk] Rewrote {gs}")
+
+    # 2. AppLovin settings
+    al = decoded / "res/raw/applovin_settings.json"
+    if al.exists():
+        al_doc = json.loads(al.read_text(encoding="utf-8"))
+        al_doc["sdk_key"] = cfg["applovin"]["sdk_key"]
+        if isinstance(al_doc.get("consent_flow_settings"), dict):
+            al_doc["consent_flow_settings"]["consent_flow_privacy_policy"] = cfg["privacy_policy_url"]
+        al.write_text(json.dumps(al_doc, separators=(",", ":")), encoding="utf-8")
+        print(f"[sdk] Updated {al} (privacy={cfg['privacy_policy_url']})")
+
+    # 3. Regenerate Unity app & build GUIDs
+    app_guid = decoded / "assets/bin/Data/unity_app_guid"
+    if app_guid.exists():
+        new_guid = str(uuid.uuid4())
+        app_guid.write_text(new_guid, encoding="utf-8")
+        print(f"[guid] Regenerated unity_app_guid -> {new_guid}")
+
+    boot_cfg = decoded / "assets/bin/Data/boot.config"
+    if boot_cfg.exists():
+        new_bguid = uuid.uuid4().hex
+        btxt = boot_cfg.read_text(encoding="utf-8")
+        btxt = re.sub(r"build-guid=[0-9a-fA-F]+", f"build-guid={new_bguid}", btxt)
+        boot_cfg.write_text(btxt, encoding="utf-8")
+        print(f"[guid] Regenerated boot.config build-guid -> {new_bguid}")
+
+    # 4. Remove 0-byte leftover assets
+    fav = decoded / "assets/favicon.ico"
+    if fav.exists() and fav.stat().st_size == 0:
+        fav.unlink()
+        print("[clean] Removed 0-byte assets/favicon.ico")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--decoded-dir", required=True)
-    parser.add_argument("--app-name", default="SHERU SIMULATOR by X")
-    parser.add_argument("--company-name", default="X LLC")
+    parser.add_argument("--config", default="config/sdk_config.json")
+    parser.add_argument("--app-name", default="")
+    parser.add_argument("--company-name", default="")
     parser.add_argument("--new-package", default="")
     parser.add_argument("--version-code", default="")
     parser.add_argument("--version-name", default="")
     args = parser.parse_args()
 
+    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    if args.app_name.strip():
+        cfg["app_name"] = args.app_name.strip()
+    if args.company_name.strip():
+        cfg["company_name"] = args.company_name.strip()
+    new_pkg = args.new_package.strip() or cfg["package_name"]
+    ver_code = args.version_code.strip() or cfg["version_code"]
+    ver_name = args.version_name.strip() or cfg["version_name"]
+
     decoded = Path(args.decoded_dir)
-    patch_strings_xml(decoded, args.app_name, args.company_name)
+    patch_strings_xml(decoded, cfg)
     final_pkg = patch_manifest(
         decoded / "AndroidManifest.xml",
-        new_package=args.new_package.strip(),
-        version_code=args.version_code.strip(),
-        version_name=args.version_name.strip(),
+        cfg,
+        new_package=new_pkg,
+        version_code=ver_code,
+        version_name=ver_name,
     )
-    patch_apktool_yml(decoded / "apktool.yml", args.version_code.strip(), args.version_name.strip())
-    patch_google_services(decoded, final_pkg)
-    print(f"[done] Final package={final_pkg}, app_name={args.app_name}, company={args.company_name}")
+    patch_apktool_yml(decoded / "apktool.yml", ver_code, ver_name)
+    patch_sdk_files(decoded, cfg, final_pkg)
+    print(f"[done] package={final_pkg}, v{ver_name} ({ver_code}), app={cfg['app_name']}, company={cfg['company_name']}")
 
 
 if __name__ == "__main__":

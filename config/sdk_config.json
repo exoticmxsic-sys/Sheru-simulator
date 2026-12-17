@@ -1,0 +1,37 @@
+{
+  "app_name": "SHERU SIMULATOR by X",
+  "company_name": "X LLC",
+  "package_name": "com.xllc.sherusimulator",
+  "version_code": "1",
+  "version_name": "1.0",
+  "website_url": "https://XSUPREME.world",
+  "privacy_policy_url": "https://XSUPREME.world",
+  "admob": {
+    "app_id": "ca-app-pub-3940256099942544~3347511713",
+    "banner_left_id": "ca-app-pub-3940256099942544/6300978111",
+    "banner_right_id": "ca-app-pub-3940256099942544/6300978111",
+    "mrec_id": "ca-app-pub-3940256099942544/6300978111",
+    "rewarded_id": "ca-app-pub-3940256099942544/5224354917",
+    "app_open_id": "ca-app-pub-3940256099942544/3419835294",
+    "interstitial_id": "ca-app-pub-3940256099942544/1033173712"
+  },
+  "applovin": {
+    "sdk_key": "REPLACE_WITH_YOUR_APPLOVIN_SDK_KEY",
+    "banner_left_id": "0000000000000000",
+    "banner_right_id": "0000000000000000",
+    "mrec_id": "0000000000000000",
+    "rewarded_id": "0000000000000000",
+    "app_open_id": "0000000000000000",
+    "interstitial_id": "0000000000000000"
+  },
+  "solarengine": {
+    "app_key": "00000000000000000000000000000000"
+  },
+  "firebase": {
+    "project_id": "sheru-simulator-x",
+    "project_number": "000000000000",
+    "storage_bucket": "sheru-simulator-x.firebasestorage.app",
+    "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+    "api_key": "AIzaSyXSupremePlaceholderKey0000000000"
+  }
+}
