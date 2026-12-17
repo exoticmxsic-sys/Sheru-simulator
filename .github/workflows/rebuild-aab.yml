@@ -1,0 +1,170 @@
+name: Rebuild Signed AAB & Backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: "App display name"
+        required: false
+        default: "SHERU SIMULATOR by X"
+        type: string
+      company_name:
+        description: "Company / studio branding"
+        required: false
+        default: "X LLC"
+        type: string
+      new_package:
+        description: "Optional new package name (leave empty to keep existing package)"
+        required: false
+        default: ""
+        type: string
+      version_code:
+        description: "Optional new versionCode (leave empty to keep existing)"
+        required: false
+        default: ""
+        type: string
+      version_name:
+        description: "Optional new versionName (leave empty to keep existing)"
+        required: false
+        default: ""
+        type: string
+      release_tag:
+        description: "Release tag containing base.apk and split_config.arm64_v8a.apk"
+        required: false
+        default: "v0-source-apks"
+        type: string
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install tools (apktool, bundletool, Il2CppDumper)
+        run: |
+          set -euo pipefail
+          mkdir -p tools
+          APKTOOL_VER="3.0.3"
+          curl -fsSL -o tools/apktool.jar "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar"
+          BUNDLETOOL_VER="1.18.3"
+          curl -fsSL -o tools/bundletool.jar "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VER}/bundletool-all-${BUNDLETOOL_VER}.jar"
+          curl -fsSL -o tools/Il2CppDumper.zip "https://github.com/Perfare/Il2CppDumper/releases/download/v6.7.46/Il2CppDumper-net6-v6.7.46.zip" || true
+          if [ -s tools/Il2CppDumper.zip ]; then
+            unzip -q tools/Il2CppDumper.zip -d tools/il2cppdumper
+          fi
+          AAPT2_BIN="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)"
+          echo "AAPT2_BIN=$AAPT2_BIN" >> "$GITHUB_ENV"
+          "$AAPT2_BIN" version
+
+      - name: Download source APKs from release
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p input
+          gh release download "$TAG" --pattern "base.apk" --pattern "split_config.arm64_v8a.apk" --dir input
+          ls -lh input/
+
+      - name: Extract split native libs & run Il2CppDumper backup
+        run: |
+          set -euo pipefail
+          mkdir -p split_extracted il2cpp_dump backup
+          unzip -q input/split_config.arm64_v8a.apk -d split_extracted
+          ls -lh split_extracted/lib/arm64-v8a/
+
+          if [ -f tools/il2cppdumper/Il2CppDumper.dll ]; then
+            mkdir -p tmp_meta
+            unzip -p input/base.apk "assets/bin/Data/Managed/Metadata/global-metadata.dat" > tmp_meta/global-metadata.dat
+            echo "" | dotnet --roll-forward Major tools/il2cppdumper/Il2CppDumper.dll split_extracted/lib/arm64-v8a/libil2cpp.so tmp_meta/global-metadata.dat il2cpp_dump/ || true
+            ls -lh il2cpp_dump/ || true
+          fi
+
+      - name: Decode base.apk with apktool, merge arm64-v8a libs, and patch branding
+        env:
+          APP_NAME: ${{ inputs.app_name }}
+          COMPANY_NAME: ${{ inputs.company_name }}
+          NEW_PKG: ${{ inputs.new_package }}
+          VER_CODE: ${{ inputs.version_code }}
+          VER_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          java -Xmx4g -jar tools/apktool.jar d -s -f -o decoded input/base.apk
+
+          # Backup original decoded AndroidManifest.xml and strings.xml
+          cp decoded/AndroidManifest.xml backup/AndroidManifest.original.xml
+          mkdir -p backup/values
+          cp -r decoded/res/values* backup/values/ || true
+
+          # Merge arm64-v8a native libraries from split APK
+          mkdir -p decoded/lib/arm64-v8a
+          cp -f split_extracted/lib/arm64-v8a/*.so decoded/lib/arm64-v8a/
+
+          python3 scripts/patch_apk.py \
+            --decoded-dir decoded \
+            --app-name "$APP_NAME" \
+            --company-name "$COMPANY_NAME" \
+            --new-package "$NEW_PKG" \
+            --version-code "$VER_CODE" \
+            --version-name "$VER_NAME"
+
+          cp decoded/AndroidManifest.xml backup/AndroidManifest.patched.xml
+          echo "=== Patched AndroidManifest.xml (head) ==="
+          head -n 35 decoded/AndroidManifest.xml
+
+      - name: Rebuild APK, convert to proto, and build .aab bundle
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          java -Xmx4g -jar tools/apktool.jar b --use-aapt2 -o out/rebuilt-binary.apk decoded
+          "$AAPT2_BIN" convert --output-format proto -o out/rebuilt-proto.apk out/rebuilt-binary.apk
+          python3 scripts/package_aab.py --proto-apk out/rebuilt-proto.apk --out-module out/base.zip
+          java -Xmx4g -jar tools/bundletool.jar build-bundle --modules=out/base.zip --output=out/sheru-simulator-unsigned.aab
+          java -jar tools/bundletool.jar validate --bundle=out/sheru-simulator-unsigned.aab
+
+      - name: Sign .aab and generate verification universal .apk
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          K_ALIAS: ${{ secrets.KEY_ALIAS }}
+          K_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "$KS_B64" | base64 -d > release.jks
+          cp out/sheru-simulator-unsigned.aab out/sheru-simulator-release.aab
+
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+            -keystore release.jks \
+            -storepass "$KS_PASS" \
+            -keypass "$K_PASS" \
+            out/sheru-simulator-release.aab "$K_ALIAS" >/dev/null
+
+          jarsigner -verify out/sheru-simulator-release.aab
+
+          # Build a signed universal APK from the AAB for direct phone testing
+          java -Xmx4g -jar tools/bundletool.jar build-apks \
+            --bundle=out/sheru-simulator-release.aab \
+            --output=out/universal.apks \
+            --mode=universal \
+            --ks=release.jks \
+            --ks-pass="pass:$KS_PASS" \
+            --ks-key-alias="$K_ALIAS" \
+            --key-pass="pass:$K_PASS"
+
+          unzip -p out/universal.apks universal.apk > out/sheru-simulator-universal.apk
+          rm -f release.jks
+
+          # Create backup archive (Il2CppDumper + manifests + strings)
+          zip -qr out/sheru-decompile-backup.zip il2cpp_dump backup
+          ls -lh out/sheru-simulator-release.aab out/sheru-simulator-universal.apk out/sheru-decompile-backup.zip
+
+      - name: Upload signed .aab, universal .apk, and decompile backups
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheru-simulator-build-and-backup
+          path: |
+            out/sheru-simulator-release.aab
+            out/sheru-simulator-universal.apk
+            out/sheru-decompile-backup.zip
+          retention-days: 14

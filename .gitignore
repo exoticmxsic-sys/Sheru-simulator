@@ -1,0 +1,27 @@
+# Keystores, certificates, and credentials (NEVER commit these!)
+keystore/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*credentials*
+*.secret*
+.env
+.env.*
+
+# Large binaries & build artifacts
+*.apk
+*.apks
+*.aab
+*.xapk
+*.zip
+*.tar.gz
+*.enc
+build/
+dist/
+out/
+tmp/
+decoded/
+il2cpp_dump/
