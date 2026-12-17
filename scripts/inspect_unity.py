@@ -2,6 +2,7 @@
 """Inspect Lion_Man_Body bone-to-UV mapping and level2 HUD Canvas sprites/components."""
 
 from pathlib import Path
+import struct
 import traceback
 from PIL import Image, ImageDraw
 import UnityPy
@@ -17,13 +18,22 @@ def read_safe(obj):
 def deref_pptr(p):
     if not p or not getattr(p, "path_id", 0):
         return None
-    af = getattr(p, "assetsfile", None) or getattr(p, "assets_file", None)
-    if not af:
-        return None
-    return af.objects.get(p.path_id)
+    try:
+        return p.deref()
+    except Exception:
+        af = getattr(p, "assetsfile", None) or getattr(p, "assets_file", None)
+        return af.objects.get(p.path_id) if af else None
 
 
 def p_loc(p):
+    if not p:
+        return ("?", 0)
+    try:
+        obj = p.deref()
+        if obj and getattr(obj, "assets_file", None):
+            return obj.assets_file.name, obj.path_id
+    except Exception:
+        pass
     af = getattr(p, "assetsfile", None) or getattr(p, "assets_file", None)
     return getattr(af, "name", "?"), getattr(p, "path_id", 0)
 
@@ -85,7 +95,7 @@ def inspect_lion_mesh_uvs(env, out, out_dir: Path):
             mobj = deref_pptr(matp)
             if mobj:
                 md = read_safe(mobj)
-                mats.append(f"{getattr(md, 'm_Name', '?')}[{matp.path_id}]")
+                mats.append(f"{getattr(md, 'm_Name', '?')}@{p_loc(matp)}")
 
         bones = []
         for bp in getattr(smr, "m_Bones", []):
@@ -106,8 +116,9 @@ def inspect_lion_mesh_uvs(env, out, out_dir: Path):
         if bones:
             out.append(f"  bone names: {bones}")
 
+        out.append(f"  mobj type={mobj.type.name}")
         mesh = read_safe(mobj)
-        if not mesh:
+        if not mesh or not hasattr(mesh, "m_VertexData"):
             continue
 
         try:
@@ -302,6 +313,40 @@ def inspect_level2_hud(env, out, out_dir: Path):
                 break
     out.append(f"Found {len(canvas_gos)} Canvas roots in level2")
 
+    ui_keys = ("pause", "stone", "smash", "hit ground", "jump", "sprint", "run", "unarmed", "guard", "pickup", "throw", "talk", "minimap", "place holder", "fly", "getout", "getin", "setting", "analog", "joystick", "thumb", "cam", "tank", "mobile", "wheelie", "bell", "base", "roll")
+
+    def scan_mb_sprites(cobj):
+        found = []
+        try:
+            raw = cobj.get_raw_data()
+        except Exception:
+            return found
+        # Scan 4-byte aligned (int32 file_id, int64 path_id) pairs
+        exts = getattr(af, "externals", []) or []
+        for off in range(16, len(raw) - 11, 4):
+            fid = struct.unpack_from("<i", raw, off)[0]
+            if fid < 0 or fid > len(exts):
+                continue
+            pid = struct.unpack_from("<q", raw, off + 4)[0]
+            if pid <= 0 or pid > 500000:
+                continue
+            target_af = af if fid == 0 else env.file.files.get(Path(exts[fid - 1].path).name)
+            if not target_af:
+                continue
+            tobj = target_af.objects.get(pid)
+            if tobj and tobj.type.name in ("Sprite", "Texture2D"):
+                d = read_safe(tobj)
+                nm = getattr(d, "m_Name", "?") if d else "?"
+                extra = ""
+                if tobj.type.name == "Sprite" and d:
+                    tp = getattr(getattr(d, "m_RD", None), "texture", None)
+                    tloc = p_loc(tp)
+                    t_o = deref_pptr(tp)
+                    td = read_safe(t_o) if t_o else None
+                    extra = f"->{getattr(td, 'm_Name', '?')}({tloc[0]}[{tloc[1]}])"
+                found.append(f"{tobj.type.name}({nm!r}@{target_af.name}[{pid}]{extra})")
+        return found
+
     def walk_ui(tpid, depth=0, max_depth=7):
         if depth > max_depth:
             return
@@ -313,28 +358,25 @@ def inspect_level2_hud(env, out, out_dir: Path):
         if not go:
             return
         parts = []
+        gname_l = (go.m_Name or "").lower()
+        want_raw = any(k in gname_l for k in ui_keys)
         for cobj in get_comp_objs(go):
             tn = cobj.type.name
             if tn == "MonoBehaviour":
                 cd = read_safe(cobj)
-                if not cd:
-                    continue
-                sp = getattr(cd, "m_Sprite", None)
-                tex = getattr(cd, "m_Texture", None)
-                col = getattr(cd, "m_Color", None)
-                txt = getattr(cd, "m_Text", None) or getattr(cd, "m_text", None)
-                ss = getattr(cd, "m_SpriteState", None)
+                sp = getattr(cd, "m_Sprite", None) if cd else None
+                tex = getattr(cd, "m_Texture", None) if cd else None
+                col = getattr(cd, "m_Color", None) if cd else None
+                txt = (getattr(cd, "m_Text", None) or getattr(cd, "m_text", None)) if cd else None
                 if sp is not None:
                     cstr = f"rgba({col.r:.2f},{col.g:.2f},{col.b:.2f},{col.a:.2f})" if col else ""
                     parts.append(f"Image({resolve_sprite(sp)}, {cstr})")
                 elif tex is not None:
                     parts.append(f"RawImage({resolve_tex(tex)})")
-                if ss is not None:
-                    hi = resolve_sprite(getattr(ss, "m_HighlightedSprite", None))
-                    pr = resolve_sprite(getattr(ss, "m_PressedSprite", None))
-                    sel = resolve_sprite(getattr(ss, "m_SelectedSprite", None))
-                    dis = resolve_sprite(getattr(ss, "m_DisabledSprite", None))
-                    parts.append(f"Button(hi={hi}, pr={pr}, sel={sel}, dis={dis})")
+                elif want_raw:
+                    refs = scan_mb_sprites(cobj)
+                    if refs:
+                        parts.append("MBRefs(" + ", ".join(refs[:6]) + ")")
                 if txt is not None:
                     parts.append(f"Text={str(txt)[:40]!r}")
         if parts or depth <= 2:
