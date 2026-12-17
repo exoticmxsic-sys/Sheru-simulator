@@ -1,0 +1,30 @@
+name: Inspect Unity Assets & Loading Screen
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install UnityPy & Pillow
+        run: python3 -m pip install --quiet UnityPy Pillow
+
+      - name: Download base.apk & inspect data.unity3d
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p input input_data inspect_out
+          gh release download "v0-source-apks" --pattern "base.apk" --dir input
+          unzip -p input/base.apk "assets/bin/Data/data.unity3d" > input_data/data.unity3d
+          python3 scripts/inspect_unity.py | tee inspect_out/inspect_log.txt
+
+      - name: Upload inspection results
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-inspect-results
+          path: inspect_out/
+          retention-days: 3
