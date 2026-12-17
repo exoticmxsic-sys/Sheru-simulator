@@ -170,6 +170,16 @@ def cleanup_decoded_base(decoded: Path, cfg: dict, final_pkg: str) -> None:
     if c2.exists():
         c2.unlink()
         print("[pairip] Deleted classes2.dex")
+        # Renumber remaining multidex files consecutively (classes3 -> classes2, classes4 -> classes3, ...)
+        idx = 3
+        while True:
+            nxt = decoded / f"classes{idx}.dex"
+            if not nxt.exists():
+                break
+            dst = decoded / f"classes{idx - 1}.dex"
+            nxt.rename(dst)
+            print(f"[pairip] Renumbered {nxt.name} -> {dst.name}")
+            idx += 1
     for p in decoded.glob("res/xml/splits*.xml"):
         stem = p.stem
         p.unlink()
