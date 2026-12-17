@@ -1,0 +1,376 @@
+{
+  "fish_audio": {
+    "api_url": "https://api.fish.audio/v1/tts",
+    "primary_model": "s3-pro-free",
+    "fallback_model": "s2.1-pro-free",
+    "voices": {
+      "sheru": "015e4f0be89c4c7b834ac30876597fc0",
+      "wife": "4d7609058bd34213b1378b29efbde1f1",
+      "child": "0de8162a9e384545a0106046b57488a7",
+      "guard": "528f686ef2154885b368dd4b93fb8728",
+      "enemy": "bd0da5307b6b4c7fb591746849aefeac",
+      "narrator": "ff6afe6620d944038bfb9431dfec5399"
+    }
+  },
+  "ui_renames": {
+    "Sheru Bhai Life v.5": "Sheru Simulator X v1.0",
+    "Sheru Bhai Life v.2": "Sheru Simulator X",
+    "Sheru Bhai Life Simulator Game": "SHERU SIMULATOR by X",
+    "PLAY SHERU BHAI LIFE SIMULATOR": "PLAY SHERU SIMULATOR BY X",
+    "Big new map, Auction, Dialogues, Sherni and much more.": "X City Edition: Auction, Miss Sherni, Sahaj & RAZ Squad!",
+    "Sheru Bhai's son is here! Call him, take him along or send him to school.": "Sahaj is here! Call him, take him on drives or drop him at school.",
+    "New clothes for Sheru Bhai, Chhotu and Sherni, and new cars and bikes.": "New styles for Sheru, Sahaj and Miss Sherni, plus X City rides!",
+    "Bodyguards, Chhotu Sheru, Convoy, Store": "RAZ Squad, Sahaj, Convoy, X Store",
+    "Chhotu Sheru's school is coming soon.": "Sahaj's school trip is ready!",
+    "Chhotu Sheru can not come now.": "Sahaj abhi nahi aa sakta.",
+    "Chhotu Sheru can not go to school now.": "Sahaj abhi school nahi ja sakta.",
+    "Chhotu Sheru follows you.": "Sahaj aapke saath chal raha hai.",
+    "Chhotu Sheru goes back to his class.": "Sahaj apni class me wapas gaya.",
+    "Chhotu Sheru goes back to his day.": "Sahaj ghar ke kaam me lag gaya.",
+    "Chhotu Sheru is already at school.": "Sahaj pehle se school me hai.",
+    "Chhotu Sheru is at home.": "Sahaj ghar par hai.",
+    "Chhotu Sheru is at school.": "Sahaj school me hai.",
+    "Chhotu Sheru is behind you in his car.": "Sahaj apni car me peeche aa raha hai.",
+    "Chhotu Sheru is coming back to you.": "Sahaj aapke paas wapas aa raha hai.",
+    "Chhotu Sheru is coming out of his class.": "Sahaj class se bahar aa raha hai.",
+    "Chhotu Sheru is flying with you.": "Sahaj aapke saath fly kar raha hai!",
+    "Chhotu Sheru is going home in his car.": "Sahaj car se ghar ja raha hai.",
+    "Chhotu Sheru is going to school in his car.": "Sahaj car se school ja raha hai.",
+    "Chhotu Sheru is going to school.": "Sahaj school ja raha hai.",
+    "Chhotu Sheru is here.": "Sahaj yahan hai!",
+    "Chhotu Sheru is on his way.": "Sahaj raste me hai.",
+    "Chhotu Sheru is running to you.": "Sahaj daud kar aapke paas aa raha hai.",
+    "Chhotu Sheru is talking to you.": "Sahaj aapse baat kar raha hai.",
+    "Chhotu Sheru is turning back to you.": "Sahaj mud kar aapke paas aa raha hai.",
+    "Chhotu Sheru is with you.": "Sahaj aapke saath hai.",
+    "Chhotu Sheru stays at home.": "Sahaj ghar par rukta hai.",
+    "Chhotu Sheru stays in his class.": "Sahaj apni class me rukta hai.",
+    "Chhotu Sheru talks only to Papa.": "Sahaj sirf Papa se baat karta hai.",
+    "Chhotu Sheru turns his car to school.": "Sahaj car school ki taraf mod raha hai.",
+    "Chhotu Sheru wants to talk.": "Sahaj baat karna chahta hai!",
+    "Chhotu Sheru will come when you get out.": "Sahaj aapke bahar aate hi aayega.",
+    "Home is where Chhotu is.": "Ghar wahi hai jahan Sahaj aur Miss Sherni hain.",
+    "Proud papa of Chhotu Sheru": "Proud Papa of Sahaj",
+    "CALL CHHOTU SHERU": "CALL SAHAJ",
+    "Call Chhotu Sheru": "Call Sahaj",
+    "CHHOTU SHERU": "SAHAJ",
+    "CHHOTU SHERU'S": "SAHAJ'S",
+    "Chhotu Sheru Market": "Sahaj Market",
+    "Chhotu Sheru": "Sahaj",
+    "Chhota Sheru": "Sahaj",
+    "Chhotu": "Sahaj",
+    "Sherni": "Miss Sherni",
+    "Sherni Added": "Miss Sherni Added",
+    "SKORAX MOTORS": "X LLC MOTORS",
+    "Skorax": "X LLC",
+    "All Bodyguards": "All RAZ Squad",
+    "Call All Bodyguards": "Call RAZ, Hammu & Squad",
+    "Extra Bodyguard": "Add Friend Squad",
+    "SABSE TAQATWAR BODYGUARD": "RAZ & X SQUAD BOSS",
+    "GIANT BODYGUARD": "RAZ PARTNER",
+    "Giant Bodyguard": "RAZ (Partner)",
+    "Rhino Bodyguard": "RAZ",
+    "Tiger Bodyguard": "Hardeep",
+    "Wolf Bodyguard": "Deep Sran",
+    "Black Panther Bodyguard": "Hammu",
+    "Bodyguards": "RAZ Squad",
+    "Bodyguard": "Squad Friend",
+    "Tap the money button on foot to throw cash like Sheru Bhai.": "Money button dabao aur adban tadban gop gop dollars barsao!",
+    "Mubarak ho, Sheru Bhai! Aapka giant bodyguard bahar aapka intezaar kar raha hai.": "Mubarak ho! RAZ, Hardeep, Hammu, Deep Sran aur Sonak bahar wait kar rahe hain!",
+    "SHERU BHAI KI NEELAMI": "SHERU & FRIENDS AUCTION",
+    "SHERU BHAI KA HUA!": "SHERU & RAZ KA HUA!",
+    "SHERU BHAI ROYAL BANK": "X LLC ROYAL BANK",
+    "Sheru Bhai Mansion": "X Mansion",
+    "Sheru Bhai's custom shop": "X Custom Shop",
+    "Sheru Bhai's royal collection": "X Royal Collection",
+    "Sheru Bhai's royal garage": "X Royal Garage",
+    "Sheru Bhai's son": "Sheru's Son Sahaj"
+  },
+  "clips": [
+    {
+      "old_clip_name": "chhota-sheru-dialogue-intro",
+      "role": "child",
+      "tts_text": "पापा, मैं सहज आ गया! आज पूरा एक्स सिटी घूमने चलते हैं!"
+    },
+    {
+      "old_clip_name": "papa-main-canada-se-wapis-aa-gaya",
+      "role": "child",
+      "tts_text": "पापा, मैं वापस आ गया! आज राज चाचा और हरदीप चाचा से भी मिलना है!"
+    },
+    {
+      "old_clip_name": "mujhe-chocolate-khani-hai-original",
+      "role": "child",
+      "tts_text": "पापा, मुझे चॉकलेट और बर्गर खाना है, अपनी सुपर कार में ले चलो ना!"
+    },
+    {
+      "old_clip_name": "papa-aaj-sunday-hai-mobile-do-na",
+      "role": "child",
+      "tts_text": "पापा आज छुट्टी है, मुझे थोड़ा फोन दे दो ना, गेम खेलना है!"
+    },
+    {
+      "old_clip_name": "papa-kal-se-english-sikhaunga",
+      "role": "child",
+      "tts_text": "पापा कल से स्कूल पक्का जाऊंगा, लेकिन आज मिस शेरनी के साथ घुमा दो!"
+    },
+    {
+      "old_clip_name": "chhota-sheru-dialogue-only",
+      "role": "child",
+      "tts_text": "पापा देखो, मिस शेरनी घर पर बुला रही हैं! जल्दी वापस चलो!"
+    },
+    {
+      "old_clip_name": "Neelami Host - Intro",
+      "role": "narrator",
+      "tts_text": "स्वागत है ग्रैंड नीलामी में! आज स्टेज पर हैं शेरू भाई, उनके बराबर के पार्टनर राज, हरदीप, दीप सरन, हम्मू और हमारे सिंगर सोनक भाई!"
+    },
+    {
+      "old_clip_name": "Neelami Car Host - Intro",
+      "role": "narrator",
+      "tts_text": "तैयार हो जाइए! डायमंड लग्जरी कार की नीलामी शुरू हो रही है। शेरू, राज, हरदीप, दीप सरन, हम्मू और सोनक सब आमने सामने हैं!"
+    },
+    {
+      "old_clip_name": "Neelami Jet Host - Intro",
+      "role": "narrator",
+      "tts_text": "देवियों और सज्जनों! गोल्डन प्राइवेट जेट की बोली शुरू! आज देखते हैं शेरू और राज के लेवल की बोली कौन लगाता है!"
+    },
+    {
+      "old_clip_name": "Neelami Host - Anyone Else",
+      "role": "narrator",
+      "tts_text": "कोई और बोली लगाएगा? हम्मू और दीप सरन सोच रहे हैं, हरदीप भाई बोलिए क्या रेट रखते हैं!"
+    },
+    {
+      "old_clip_name": "Neelami Host - Ek Do Teen",
+      "role": "narrator",
+      "tts_text": "एक, दो, तीन! जोरदार तालियां! ये शानदार आइटम शेरू और राज के नाम हुआ!"
+    },
+    {
+      "old_clip_name": "Neelami Car News - Ek Do Teen",
+      "role": "narrator",
+      "tts_text": "ब्रेकिंग न्यूज़! एक दो तीन, डायमंड कार अब शेरू भाई और राज भाई के एक्स गैराज में जा रही है!"
+    },
+    {
+      "old_clip_name": "Neelami Jet Host - Ek Baar Do Baar",
+      "role": "narrator",
+      "tts_text": "एक बार, दो बार, तीसरी बार! गोल्डन जेट अब शेरू भाई, राज, हम्मू और हरदीप गैंग का हुआ!"
+    },
+    {
+      "old_clip_name": "Neelami Car Host - Sabse Badi Boli",
+      "role": "narrator",
+      "tts_text": "बाप रे बाप! इतिहास की सबसे बड़ी बोली! यहां तो अदबन तदबन गोप गोप डॉलर उड़ रहे हैं!"
+    },
+    {
+      "old_clip_name": "Neelami Host - Taaliyan",
+      "role": "narrator",
+      "tts_text": "जोरदार तालियां हो जाएं! सोनक भाई, जीत के जश्न में एक धमाकेदार गाना सुना दो!"
+    },
+    {
+      "old_clip_name": "Neelami News - Anchor",
+      "role": "narrator",
+      "tts_text": "एक्स सिटी लाइव न्यूज़! आज की नीलामी में शेरू के साथ राज, हरदीप, दीप सरन, हम्मू और सिंगर सोनक ने पूरा बाजार हिला दिया!"
+    },
+    {
+      "old_clip_name": "Neelami Rival - Bid 1",
+      "role": "guard",
+      "tts_text": "मैं दीप सरन बोल रहा हूं! सौ करोड़ की बोली मेरी तरफ से, हरदीप और हम्मू भी देखते रह जाएंगे!"
+    },
+    {
+      "old_clip_name": "Neelami Rival - Bid 2",
+      "role": "enemy",
+      "tts_text": "अरे हम्मू का नाम मत भूलो यार! दो सौ करोड़ मेरी तरफ से, शेरू और राज बताओ अब क्या करोगे!"
+    },
+    {
+      "old_clip_name": "Neelami Car Rival - Bid",
+      "role": "guard",
+      "tts_text": "हरदीप बोल रहा हूं भाई! डायमंड कार तो अपने यारों के बीच ही रहेगी, लगाओ बड़ी बोली!"
+    },
+    {
+      "old_clip_name": "Neelami Jet Rival - Sau Crore",
+      "role": "enemy",
+      "tts_text": "दीप सरन और हम्मू ने सौ करोड़ लगा दिए हैं! राज भाई और शेरू भाई, अब जेट पे दम दिखाओ!"
+    },
+    {
+      "old_clip_name": "Neelami Jet Rival - Do Sau Crore",
+      "role": "guard",
+      "tts_text": "सोनक भाई माइक संभालो! हरदीप और दीप सरन दो सौ करोड़ पर अड़े हैं!"
+    },
+    {
+      "old_clip_name": "Neelami Rival - Taunt",
+      "role": "narrator",
+      "tts_text": "मैं सोनक गा रहा हूं यारों! शेरू और राज की यारी नंबर वन है, बाकी सारी दुनिया पानी कम है!"
+    },
+    {
+      "old_clip_name": "Neelami Sheru Bhai - Gussa",
+      "role": "sheru",
+      "tts_text": "ओए दोस्तों! शेरू और राज का लेवल एक ही है, हम जब खुश होते हैं तो गिनती नहीं देखते!"
+    },
+    {
+      "old_clip_name": "Neelami Car Sheru Bhai - Oye Panda",
+      "role": "sheru",
+      "tts_text": "हम्मू, हरदीप, दीप सरन और राज! लो पकड़ो अदबन तदबन गोप गोप डॉलर, आज पार्टी पूरी रात चलेगी!"
+    },
+    {
+      "old_clip_name": "Neelami Sheru Bhai - Final Bid",
+      "role": "sheru",
+      "tts_text": "फाइनल बोली शेरू की! ले भाई अदबन तदबन गोप गोप डॉलर, सोनक अब गाना शुरू कर!"
+    },
+    {
+      "old_clip_name": "Neelami Car Sheru Bhai - Comment Mein Boli",
+      "role": "sheru",
+      "tts_text": "राज भाई और हरदीप देख लो, डायमंड कार अपने घर ही आनी है! मिस शेरनी और सहज बहुत खुश होंगे!"
+    },
+    {
+      "old_clip_name": "Neelami Jet Sheru Bhai - Roast",
+      "role": "sheru",
+      "tts_text": "दीप सरन और हम्मू, तुम करोड़ गिनते रहो — राज और मैं तो अदबन तदबन गोप गोप डॉलर लुटाते हैं!"
+    },
+    {
+      "old_clip_name": "Neelami Jet Sheru Bhai - 501 Crore",
+      "role": "sheru",
+      "tts_text": "पांच सौ एक करोड़ फाइनल! राज, हम्मू, हरदीप, दीप सरन और सोनक, सब जेट में बैठो!"
+    },
+    {
+      "old_clip_name": "Neelami Bodyguard - Ye Bodyguard Hum Khareedenge",
+      "role": "sheru",
+      "tts_text": "राज, हम्मू, हरदीप, दीप सरन और सोनक — जब भी मैं कॉल करूंगा, सीधा मेरे पास आ जाना!"
+    },
+    {
+      "old_clip_name": "Ab mai kisi ko nhi chhodunga",
+      "role": "enemy",
+      "tts_text": "फक यू साले! बहन की आंख आज किसी को नहीं छोडूंगा, किस बात की गर्मी है तुझमें!"
+    },
+    {
+      "old_clip_name": "ab-mere-log-aayenge_GECzxB0X",
+      "role": "enemy",
+      "tts_text": "अबे रुक बहन की आंख! मेरे आदमी आ रहे हैं, जिस बात पे लड़ाई हुई है यहीं निपटाऊंगा!"
+    },
+    {
+      "old_clip_name": "Sheru bhai ab bahut ho gya dialogue",
+      "role": "enemy",
+      "tts_text": "वॉट द फक ब्रो! बहुत हो गया तेरा ड्रामा, अब हाथ और गोली दोनों चलेंगे!"
+    },
+    {
+      "old_clip_name": "sheru-bhai-sahar-me-panthar-aa-gya-jekckrw8_i7bgYIWW",
+      "role": "guard",
+      "tts_text": "शेरू भाई! राज, हम्मू, हरदीप और दीप सरन कॉल कर रहे हैं, नीलामी खत्म होते ही शहर निकलते हैं!"
+    },
+    {
+      "old_clip_name": "Sheru Bhai ek autograph milega",
+      "role": "narrator",
+      "tts_text": "शेरू भाई एक सेल्फी! आज तो खुश होकर अदबन तदबन गोप गोप डॉलर बरसा दो भाई!"
+    },
+    {
+      "old_clip_name": "sheru-bhai-mujhe-bhi-crorepati-bna-do-gwiztnhs_e9tPfKCY",
+      "role": "narrator",
+      "tts_text": "शेरू भाई, आप तो बहुत अमीर हो! हमें भी थोड़े अदबन तदबन गोप गोप डॉलर दे दो!"
+    },
+    {
+      "old_clip_name": "sheru-bhai-tumhre-pass-kitne-arab-dollar-hn-2a8qrozh_tpqHykqt",
+      "role": "narrator",
+      "tts_text": "शेरू भाई और राज भाई दोनों एक ही लेवल के बॉस हैं! सोनक भी यही गाता रहता है!"
+    },
+    {
+      "old_clip_name": "ram-ram-sheru-bhai_Myx178zF",
+      "role": "guard",
+      "tts_text": "राम राम शेरू भाई! मैं हरदीप हूं, बस कॉल घुमाओ और हम सब शहर में हाजिर हैं!"
+    },
+    {
+      "old_clip_name": "sheru-bhai-chai-pioge-nsjtsi2e_vGSCWP0E",
+      "role": "wife",
+      "tts_text": "अजी सुनते हो? मिस शेरनी बोल रही हूं! सहज के लिए चॉकलेट लाना और राज भाई को घर बुला लेना!"
+    },
+    {
+      "old_clip_name": "are-sheru-bhai-aap-yha_5ivj1VLO",
+      "role": "guard",
+      "tts_text": "अरे शेरू भाई आप यहां! दीप सरन, हम्मू और सिंगर सोनक उधर चौराहे पर आपका वेट कर रहे हैं!"
+    },
+    {
+      "old_clip_name": "male-scream",
+      "role": "enemy",
+      "tts_text": "फक यू साले! अंधाधुन गोली चला रहा है बहन की आंख!"
+    },
+    {
+      "old_clip_name": "girl-scream-83987",
+      "role": "wife",
+      "tts_text": "अरे बचाओ! पागल हो गया है क्या, गोलियां चला रहा है!"
+    },
+    {
+      "old_clip_name": "screaming1",
+      "role": "enemy",
+      "tts_text": "अबे मेरी गाड़ी लेके जा रहा है! रुक साले अभी पुलिस कंप्लेंट करूंगा!"
+    },
+    {
+      "old_clip_name": "screaming2",
+      "role": "enemy",
+      "tts_text": "ओए बहन की आंख! गोली मार दी साले ने, कोई पुलिस को बुलाओ!"
+    },
+    {
+      "old_clip_name": "screaming4",
+      "role": "enemy",
+      "tts_text": "वॉट द फक मैन! मेरी गाड़ी छोड़ वरना पुलिस कंप्लेंट कर दूंगा तेरी!"
+    },
+    {
+      "old_clip_name": "Player Hit 1",
+      "role": "enemy",
+      "tts_text": "फक यू! हाथ कैसे उठाया साले, अब देख तेरा क्या हाल करता हूं!"
+    },
+    {
+      "old_clip_name": "Player Hit 2",
+      "role": "enemy",
+      "tts_text": "अबे बहन की आंख, किस बात पे लड़ाई कर रहा है? मुंह तोड़ दूंगा!"
+    },
+    {
+      "old_clip_name": "Player Hit 3",
+      "role": "enemy",
+      "tts_text": "ओए साले मुद्दा क्या है तेरा? फालतू पंगा मत ले!"
+    },
+    {
+      "old_clip_name": "Player Hit 4",
+      "role": "enemy",
+      "tts_text": "रुक बहन की आंख! तू जानता नहीं किससे भिड़ रहा है!"
+    },
+    {
+      "old_clip_name": "Player Hit 5",
+      "role": "enemy",
+      "tts_text": "फक ऑफ! दम है तो आमने सामने आ के लड़ साले!"
+    },
+    {
+      "old_clip_name": "Player Hit 6",
+      "role": "enemy",
+      "tts_text": "अबे पागल है क्या! गाड़ी और पैसे के चक्कर में मार खाएगा!"
+    },
+    {
+      "old_clip_name": "death-eleven-labs-temiz_RlwXSJi",
+      "role": "sheru",
+      "tts_text": "अरे यार... राज, हम्मू और मिस शेरनी को बोल देना, शेरू फिर वापस लौटेगा!"
+    },
+    {
+      "old_clip_name": "fox-amount-voice",
+      "role": "guard",
+      "tts_text": "हरदीप और राज का फेवरेट माल है ये! ले जाओ बॉस, शहर हिल जाएगा!"
+    },
+    {
+      "old_clip_name": "sheru-bhai-amount-voice",
+      "role": "sheru",
+      "tts_text": "पैसे की टेंशन मत ले! ले पकड़ अदबन तदबन गोप गोप डॉलर और बेस्ट गन निकाल!"
+    },
+    {
+      "old_clip_name": "gorilla-amount-voice",
+      "role": "guard",
+      "tts_text": "दीप सरन और हम्मू भी यही गन इस्तेमाल करते हैं, फुल पावर पैकेज!"
+    },
+    {
+      "old_clip_name": "sheru-bhai-suit-technology-line",
+      "role": "sheru",
+      "tts_text": "व्हाइट गोल्ड सूट तैयार है! आज राज, हरदीप, हम्मू, दीप सरन और सोनक सबके साथ अदबन तदबन गोप गोप डॉलर उड़ेंगे!"
+    },
+    {
+      "old_clip_name": "elevenlabs",
+      "role": "narrator",
+      "tts_text": "यारों सुन लो सोनक का गाना! शेरू और राज की यारी, जैसे सोने पे सुहागा भाई! साथ में हम्मू, हरदीप और दीप सरन, उड़ाते हैं अदबन तदबन गोप गोप डॉलर भाई!"
+    },
+    {
+      "old_clip_name": "elevenlabs2",
+      "role": "sheru",
+      "tts_text": "एक्स सिटी की सड़कों पर शेरू और राज की गाड़ी निकली है! पीछे हम्मू, हरदीप, दीप सरन और सोनक का संगीत! मिस शेरनी और सहज के लिए पूरा शहर अपना है, लो पकड़ो अदबन तदबन गोप गोप डॉलर!"
+    }
+  ]
+}

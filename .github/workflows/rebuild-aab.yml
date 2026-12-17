@@ -14,24 +14,24 @@ on:
         default: "X LLC"
         type: string
       new_package:
-        description: "Optional new package name (leave empty to keep existing package)"
+        description: "New package name"
         required: false
         default: "com.xllc.sherusimulator"
         type: string
       version_code:
-        description: "Optional new versionCode (leave empty to keep existing)"
+        description: "New versionCode"
         required: false
         default: "1"
         type: string
       version_name:
-        description: "Optional new versionName (leave empty to keep existing)"
+        description: "New versionName"
         required: false
         default: "1.0"
         type: string
       release_tag:
-        description: "Release tag containing base.apk and split_config.arm64_v8a.apk"
+        description: "Release tag containing v1-next-apks split APKs & voices-pack-v1.zip"
         required: false
-        default: "v0-source-apks"
+        default: "v1-next-apks"
         type: string
 
 jobs:
@@ -41,7 +41,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install tools (apktool, bundletool, Il2CppDumper, UnityPy, Pillow)
+      - name: Install tools (apktool, bundletool, UnityPy, Pillow, fsb5)
         run: |
           set -euo pipefail
           python3 -m pip install --quiet UnityPy Pillow numpy fsb5
@@ -50,90 +50,72 @@ jobs:
           curl -fsSL -o tools/apktool.jar "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar"
           BUNDLETOOL_VER="1.18.3"
           curl -fsSL -o tools/bundletool.jar "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VER}/bundletool-all-${BUNDLETOOL_VER}.jar"
-          curl -fsSL -o tools/Il2CppDumper.zip "https://github.com/Perfare/Il2CppDumper/releases/download/v6.7.46/Il2CppDumper-net6-v6.7.46.zip" || true
-          if [ -s tools/Il2CppDumper.zip ]; then
-            unzip -q tools/Il2CppDumper.zip -d tools/il2cppdumper
-          fi
           AAPT2_BIN="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)"
+          ANDROID_JAR="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -n 1)"
           echo "AAPT2_BIN=$AAPT2_BIN" >> "$GITHUB_ENV"
+          echo "ANDROID_JAR=$ANDROID_JAR" >> "$GITHUB_ENV"
           "$AAPT2_BIN" version
+          echo "ANDROID_JAR=$ANDROID_JAR"
 
-      - name: Download source APKs & Hindi voice pack from release
+      - name: Download v1-next-apks split APKs & Fish Audio voice pack
         env:
           GH_TOKEN: ${{ secrets.GH_PAT_TOKEN }}
           TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          mkdir -p input assets_voices
-          gh release download "$TAG" --pattern "base.apk" --pattern "split_config.arm64_v8a.apk" --pattern "voices-pack.zip" --dir input
-          unzip -q input/voices-pack.zip -d assets_voices
+          mkdir -p input assets_voices_v1 v1_data v1_streaming
+          gh release download "$TAG" \
+            --pattern "base.apk" \
+            --pattern "split_config.arm64_v8a.apk" \
+            --pattern "split_UnityDataAssetPack.config.astc.apk" \
+            --pattern "split_UnityTextureCompressionsAssetPack.config.astc.apk" \
+            --pattern "split_UnityStreamingAssetsPack.apk" \
+            --pattern "voices-pack-v1.zip" \
+            --dir input
+          unzip -q input/voices-pack-v1.zip -d assets_voices_v1
           ls -lh input/
 
-      - name: Extract split native libs & run Il2CppDumper backup
+      - name: Extract split native libs, asset packs & decode base.apk
         run: |
           set -euo pipefail
-          mkdir -p split_extracted il2cpp_dump backup
+          mkdir -p split_extracted backup
           unzip -q input/split_config.arm64_v8a.apk -d split_extracted
-          ls -lh split_extracted/lib/arm64-v8a/
+          unzip -q input/split_UnityDataAssetPack.config.astc.apk "assets/bin/Data/*" -d v1_pack1
+          mv v1_pack1/assets/bin/Data/* v1_data/
+          unzip -p input/split_UnityTextureCompressionsAssetPack.config.astc.apk "assets/bin/Data/data.unity3d" > v1_data/data.unity3d
+          unzip -q input/split_UnityStreamingAssetsPack.apk "assets/*" -d v1_streaming || true
 
-          if [ -f tools/il2cppdumper/Il2CppDumper.dll ]; then
-            mkdir -p tmp_meta
-            [ -f tools/il2cppdumper/config.json ] && sed -i 's/"RequireAnyKey": *true/"RequireAnyKey": false/' tools/il2cppdumper/config.json
-            unzip -p input/base.apk "assets/bin/Data/Managed/Metadata/global-metadata.dat" > tmp_meta/global-metadata.dat
-            dotnet --roll-forward Major tools/il2cppdumper/Il2CppDumper.dll split_extracted/lib/arm64-v8a/libil2cpp.so tmp_meta/global-metadata.dat il2cpp_dump/ || true
-            ls -lh il2cpp_dump/ || true
-          fi
+          java -Xmx4g -jar tools/apktool.jar d -s -f -o decoded input/base.apk
+          cp decoded/AndroidManifest.xml backup/AndroidManifest.original.xml
+          mkdir -p backup/values
+          cp -r decoded/res/values* backup/values/ || true
 
-      - name: Decode base.apk with apktool, merge arm64-v8a libs, and patch branding, icons, dialogues & voices
+          # Merge arm64-v8a native libs into base module
+          mkdir -p decoded/lib/arm64-v8a
+          cp -f split_extracted/lib/arm64-v8a/*.so decoded/lib/arm64-v8a/
+          ls -lh decoded/lib/arm64-v8a/ v1_data/
+
+      - name: Patch Manifest (strip Pairip), branding, Unity 6 assets, voices, & map layout
         env:
-          APP_NAME: ${{ inputs.app_name }}
-          COMPANY_NAME: ${{ inputs.company_name }}
           NEW_PKG: ${{ inputs.new_package }}
           VER_CODE: ${{ inputs.version_code }}
           VER_NAME: ${{ inputs.version_name }}
         run: |
           set -euo pipefail
-          java -Xmx4g -jar tools/apktool.jar d -s -f -o decoded input/base.apk
-
-          # Backup original decoded AndroidManifest.xml and strings.xml
-          cp decoded/AndroidManifest.xml backup/AndroidManifest.original.xml
-          mkdir -p backup/values
-          cp -r decoded/res/values* backup/values/ || true
-
-          # Merge arm64-v8a native libraries from split APK
-          mkdir -p decoded/lib/arm64-v8a
-          cp -f split_extracted/lib/arm64-v8a/*.so decoded/lib/arm64-v8a/
-
-          python3 scripts/patch_apk.py \
+          python3 scripts/patch_v1_apk.py \
             --decoded-dir decoded \
+            --streaming-dir v1_streaming \
             --config config/sdk_config.json \
-            --app-name "$APP_NAME" \
-            --company-name "$COMPANY_NAME" \
-            --new-package "$NEW_PKG" \
+            --package-name "$NEW_PKG" \
             --version-code "$VER_CODE" \
             --version-name "$VER_NAME"
 
-          python3 scripts/patch_unity_data.py \
-            --decoded-dir decoded \
-            --config config/sdk_config.json \
-            --icon-path assets_branding/app_icon_1024.jpg \
-            --loading-bg assets_branding/loading_gta_bg.jpg \
-            --menu-bg assets_branding/mainmenu_mansion_bg.jpg \
-            --dialogue-pack config/dialogue_pack.json \
-            --voices-dir assets_voices \
-            --app-name "$APP_NAME" \
-            --company-name "$COMPANY_NAME" \
-            --new-package "$NEW_PKG"
-
-          if [ -f tools/il2cppdumper/Il2CppDumper.dll ]; then
-            mkdir -p il2cpp_dump_verify
-            dotnet --roll-forward Major tools/il2cppdumper/Il2CppDumper.dll \
-              decoded/lib/arm64-v8a/libil2cpp.so \
-              decoded/assets/bin/Data/Managed/Metadata/global-metadata.dat \
-              il2cpp_dump_verify/
-            grep -q "Aji sunte ho" il2cpp_dump_verify/stringliteral.json
-            echo "[Verify] Patched global-metadata.dat parsed cleanly by Il2CppDumper!"
-          fi
+          python3 scripts/patch_v1_unity_and_map.py \
+            --data-dir v1_data \
+            --meta decoded/assets/bin/Data/Managed/Metadata/global-metadata.dat \
+            --branding-dir assets_branding \
+            --voices-dir assets_voices_v1 \
+            --dialogue-pack config/dialogue_pack_v1.json
 
           python3 scripts/apply_branding_icons.py \
             --decoded-dir decoded \
@@ -141,20 +123,34 @@ jobs:
             --banner-path assets_branding/mainmenu_mansion_bg.jpg
 
           cp decoded/AndroidManifest.xml backup/AndroidManifest.patched.xml
-          echo "=== Patched AndroidManifest.xml (head) ==="
-          head -n 35 decoded/AndroidManifest.xml
+          head -n 45 decoded/AndroidManifest.xml
 
-      - name: Rebuild APK, convert to proto, and build .aab bundle
+      - name: Build proto base + Play Asset Delivery .aab & validate
+        env:
+          NEW_PKG: ${{ inputs.new_package }}
         run: |
           set -euo pipefail
-          mkdir -p out
+          mkdir -p out modules
           java -Xmx4g -jar tools/apktool.jar b -o out/rebuilt-binary.apk decoded
           "$AAPT2_BIN" convert --output-format proto -o out/rebuilt-proto.apk out/rebuilt-binary.apk
-          python3 scripts/package_aab.py --proto-apk out/rebuilt-proto.apk --out-module out/base.zip
-          java -Xmx4g -jar tools/bundletool.jar build-bundle --modules=out/base.zip --config=config/BundleConfig.json --output=out/sheru-simulator-unsigned.aab
+
+          python3 scripts/build_v1_aab_modules.py \
+            --aapt2 "$AAPT2_BIN" \
+            --android-jar "$ANDROID_JAR" \
+            --package-name "$NEW_PKG" \
+            --proto-apk out/rebuilt-proto.apk \
+            --data-dir v1_data \
+            --streaming-dir v1_streaming \
+            --out-dir modules
+
+          java -Xmx4g -jar tools/bundletool.jar build-bundle \
+            --modules=modules/base.zip,modules/UnityDataAssetPack.zip,modules/UnityTextureCompressionsAssetPack.zip,modules/UnityStreamingAssetsPack.zip \
+            --config=config/BundleConfig.json \
+            --output=out/sheru-simulator-unsigned.aab
+
           java -jar tools/bundletool.jar validate --bundle=out/sheru-simulator-unsigned.aab
 
-      - name: Sign .aab and generate verification universal .apk
+      - name: Sign .aab, generate universal .apk & backup archive
         env:
           KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -173,7 +169,6 @@ jobs:
 
           jarsigner -verify out/sheru-simulator-release.aab
 
-          # Build a signed universal APK from the AAB for direct phone testing
           java -Xmx4g -jar tools/bundletool.jar build-apks \
             --bundle=out/sheru-simulator-release.aab \
             --output=out/universal.apks \
@@ -186,11 +181,10 @@ jobs:
           unzip -p out/universal.apks universal.apk > out/sheru-simulator-universal.apk
           rm -f release.jks
 
-          # Create backup archive (Il2CppDumper + manifests + strings)
-          zip -qr out/sheru-decompile-backup.zip il2cpp_dump backup
+          zip -qr out/sheru-decompile-backup.zip backup config
           ls -lh out/sheru-simulator-release.aab out/sheru-simulator-universal.apk out/sheru-decompile-backup.zip
 
-      - name: Upload signed .aab, universal .apk, and decompile backups
+      - name: Upload signed .aab, universal .apk, and backup archive
         uses: actions/upload-artifact@v4
         with:
           name: sheru-simulator-build-and-backup
