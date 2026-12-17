@@ -71,7 +71,7 @@ def inspect_bundle():
 
     # Also check globalgamemanagers / resources.assets for TIP: or diamond/button textures
     for fname, af in env.file.files.items():
-        if fname in target_files:
+        if fname in target_files or not hasattr(af, "objects"):
             continue
         for pid, obj in af.objects.items():
             if obj.type.name == "Texture2D":
