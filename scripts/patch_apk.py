@@ -82,9 +82,9 @@ def patch_manifest(
             del root.attrib[split_root_attr]
             print(f"[manifest] Removed manifest attr: {split_root_attr}")
 
-    if version_code:
+    if version_code and f"{{{ANDROID_NS}}}versionCode" in root.attrib:
         root.set(f"{{{ANDROID_NS}}}versionCode", version_code)
-    if version_name:
+    if version_name and f"{{{ANDROID_NS}}}versionName" in root.attrib:
         root.set(f"{{{ANDROID_NS}}}versionName", version_name)
 
     app_elem = root.find("application")
@@ -118,7 +118,6 @@ def patch_manifest(
             root.set("package", new_package)
             print(f"[manifest] Updated package to: {new_package}")
 
-    # Also update apktool.yml if versionCode/versionName changed
     tree.write(manifest_path, encoding="utf-8", xml_declaration=True)
     return root.get("package", old_pkg)
 
@@ -129,10 +128,22 @@ def patch_apktool_yml(yml_path: Path, version_code: str, version_name: str) -> N
         return
     text = yml_path.read_text(encoding="utf-8")
     if version_code:
-        text = re.sub(r"versionCode:\s*'?\d+'?", f"versionCode: '{version_code}'", text)
+        text = re.sub(r"versionCode:\s*['\"]?\d+['\"]?", f"versionCode: '{version_code}'", text)
+        print(f"[apktool.yml] Set versionCode={version_code}")
     if version_name:
-        text = re.sub(r"versionName:\s*.*", f"versionName: {version_name}", text)
+        text = re.sub(r"versionName:\s*.*", f"versionName: '{version_name}'", text)
+        print(f"[apktool.yml] Set versionName={version_name}")
     yml_path.write_text(text, encoding="utf-8")
+
+
+def patch_google_services(decoded: Path, new_package: str) -> None:
+    gs = decoded / "assets/google-services-desktop.json"
+    if gs.exists() and new_package:
+        text = gs.read_text(encoding="utf-8")
+        new_text = text.replace("com.peg.gangster.game.crime.game", new_package)
+        if new_text != text:
+            gs.write_text(new_text, encoding="utf-8")
+            print(f"[google-services] Updated package_name -> {new_package}")
 
 
 def main() -> None:
@@ -154,6 +165,7 @@ def main() -> None:
         version_name=args.version_name.strip(),
     )
     patch_apktool_yml(decoded / "apktool.yml", args.version_code.strip(), args.version_name.strip())
+    patch_google_services(decoded, final_pkg)
     print(f"[done] Final package={final_pkg}, app_name={args.app_name}, company={args.company_name}")
 
 

@@ -16,17 +16,17 @@ on:
       new_package:
         description: "Optional new package name (leave empty to keep existing package)"
         required: false
-        default: ""
+        default: "com.xllc.sherusimulator"
         type: string
       version_code:
         description: "Optional new versionCode (leave empty to keep existing)"
         required: false
-        default: ""
+        default: "1"
         type: string
       version_name:
         description: "Optional new versionName (leave empty to keep existing)"
         required: false
-        default: ""
+        default: "1.0"
         type: string
       release_tag:
         description: "Release tag containing base.apk and split_config.arm64_v8a.apk"
@@ -41,9 +41,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install tools (apktool, bundletool, Il2CppDumper)
+      - name: Install tools (apktool, bundletool, Il2CppDumper, UnityPy, Pillow)
         run: |
           set -euo pipefail
+          python3 -m pip install --quiet UnityPy Pillow
           mkdir -p tools
           APKTOOL_VER="3.0.3"
           curl -fsSL -o tools/apktool.jar "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar"
@@ -82,7 +83,7 @@ jobs:
             ls -lh il2cpp_dump/ || true
           fi
 
-      - name: Decode base.apk with apktool, merge arm64-v8a libs, and patch branding
+      - name: Decode base.apk with apktool, merge arm64-v8a libs, and patch branding & icons
         env:
           APP_NAME: ${{ inputs.app_name }}
           COMPANY_NAME: ${{ inputs.company_name }}
@@ -109,6 +110,16 @@ jobs:
             --new-package "$NEW_PKG" \
             --version-code "$VER_CODE" \
             --version-name "$VER_NAME"
+
+          python3 scripts/patch_unity_data.py \
+            --decoded-dir decoded \
+            --app-name "$APP_NAME" \
+            --company-name "$COMPANY_NAME" \
+            --new-package "$NEW_PKG"
+
+          python3 scripts/apply_branding_icons.py \
+            --decoded-dir decoded \
+            --icon-path assets_branding/app_icon_1024.jpg
 
           cp decoded/AndroidManifest.xml backup/AndroidManifest.patched.xml
           echo "=== Patched AndroidManifest.xml (head) ==="
