@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Deep inspection of v1-next-apks (3D GAME.zip, Unity 6000.3.23f1) compatibility & assets."""
+"""Targeted deep inspection of v1-next-apks (3D GAME.zip): metadata v39 strings, level1 buildings/static-batching, fly/vehicles, characters & audio refs."""
 
 from pathlib import Path
+import re
 import struct
-import traceback
-from PIL import Image
 import UnityPy
 
 
@@ -15,129 +14,138 @@ def read_safe(obj):
         return None
 
 
-def inspect_metadata_v39(meta_path: Path, out: list[str]):
-    out.append("=== GLOBAL-METADATA.DAT HEADER & STRINGS ===")
-    data = meta_path.read_bytes()
-    magic, ver = struct.unpack_from("<II", data, 0)
-    out.append(f"size={len(data):,} magic=0x{magic:08x} version={ver}")
-    # Inspect header pairs (offset, size)
-    hdr_pairs = [struct.unpack_from("<II", data, o) for o in range(8, min(len(data), 0x110), 8)]
-    out.append(f"literalTableOff=0x{hdr_pairs[0][0]:x} len={hdr_pairs[0][1]} (count={hdr_pairs[0][1]//8})")
-    out.append(f"literalDataOff=0x{hdr_pairs[1][0]:x} len={hdr_pairs[1][1]}")
-
-    lit_off, lit_len = hdr_pairs[0]
-    dat_off, dat_len = hdr_pairs[1]
-    cnt = lit_len // 8
-    hits = []
-    keys = ("sheru", "sherni", "chhota", "skorax", "king", "guard", "bhai", "abu", "ammu", "raz", "ca-app-pub", "http", "loading", "play", "mission", "cash", "level", "car", "police", "talk")
-    for i in range(cnt):
-        slen, soff = struct.unpack_from("<II", data, lit_off + i * 8)
-        if soff + slen <= dat_len and 2 <= slen <= 220:
-            raw = data[dat_off + soff : dat_off + soff + slen]
-            try:
-                s = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                continue
-            sl = s.lower()
-            if any(k in sl for k in keys) and "\n" not in s:
-                hits.append((i, s))
-    out.append(f"Total stringLiterals={cnt}, interesting matches={len(hits)}")
-    for idx, s in hits[:200]:
-        out.append(f"  str[{idx}]={s!r}")
-
-
-def inspect_bundle(label: str, path: Path, out: list[str], previews: Path, test_roundtrip: bool = False):
-    out.append(f"\n=== BUNDLE {label}: {path.name} ({path.stat().st_size:,} bytes) ===")
+def deref_pptr(p):
+    if not p or not getattr(p, "path_id", 0):
+        return None
     try:
-        env = UnityPy.load(str(path))
-    except Exception as e:
-        out.append(f"FAILED UnityPy.load: {e}\n{traceback.format_exc()}")
+        return p.deref()
+    except Exception:
+        return None
+
+
+def get_comp_objs(go):
+    res = []
+    for cpptr in getattr(go, "m_Component", []):
+        p = getattr(cpptr, "component", cpptr)
+        cobj = deref_pptr(p)
+        if cobj:
+            res.append(cobj)
+    return res
+
+
+def inspect_metadata_v39_raw(meta_path: Path, out: list[str]):
+    out.append("=== GLOBAL-METADATA.DAT V39 HEADER & PLAINTEXT ANALYSIS ===")
+    data = meta_path.read_bytes()
+    out.append(f"size={len(data):,} magic=0x{struct.unpack_from('<I', data, 0)[0]:08x} ver={struct.unpack_from('<I', data, 4)[0]}")
+
+    # Print all uint32 header pairs (offset, size) in first 0x180 bytes
+    for off in range(8, 0x150, 8):
+        v0, v1 = struct.unpack_from("<II", data, off)
+        if v0 or v1:
+            out.append(f"  hdr+0x{off:03x}: 0x{v0:08x} ({v0:,}), 0x{v1:08x} ({v1:,})")
+
+    # Locate known literal "com.Skorax.SheruBhaiGame" or "Sheru Bhai" in raw bytes to identify stringLiteralData!
+    for probe in (b"com.Skorax.SheruBhaiGame", b"Sheru Bhai", b"ca-app-pub", b"sheru-bhai"):
+        pos = data.find(probe)
+        out.append(f"  probe {probe!r} first offset = {hex(pos) if pos >= 0 else 'NOT FOUND'}")
+
+    # Collect interesting printable strings in metadata
+    hits = []
+    for m in re.finditer(rb"[\x20-\x7e]{4,180}", data):
+        s = m.group().decode("ascii", errors="ignore")
+        sl = s.lower()
+        if any(k in sl for k in ("skorax", "ca-app-pub", "sheru", "sherni", "chhot", "rani", "veer", "neelami", "fly", "carfly", "car_fly", "bikefly", "firebase", "google", "admob", "http", "com.unity", "cheat", "phone")):
+            hits.append((m.start(), s))
+    out.append(f"Raw ASCII interesting hits: {len(hits)}")
+    for off, s in hits[:220]:
+        out.append(f"  0x{off:06x}: {s!r}")
+
+
+def inspect_level1_scene(env, out: list[str]):
+    out.append("\n=== LEVEL1 SCENE: BUILDINGS, VEHICLES/FLY, CHARACTERS, AUDIO ===")
+    af = env.file.files.get("level1")
+    if not af:
+        out.append("level1 not found")
         return
 
-    files = list(env.file.files.keys())
-    out.append(f"Internal files ({len(files)}): {files}")
+    gos, tfs = {}, {}
+    tf_children = {}
+    go_to_tf = {}
+    tf_roots = []
+    for pid, obj in af.objects.items():
+        if obj.type.name == "GameObject":
+            d = read_safe(obj)
+            if d:
+                gos[pid] = d
+        elif obj.type.name in ("Transform", "RectTransform"):
+            d = read_safe(obj)
+            if d:
+                tfs[pid] = d
 
-    tex_preview_dir = previews / label / "tex"
-    tex_preview_dir.mkdir(parents=True, exist_ok=True)
+    for tpid, tf in tfs.items():
+        gpid = getattr(getattr(tf, "m_GameObject", None), "path_id", 0)
+        if gpid:
+            go_to_tf[gpid] = tpid
+        par = getattr(getattr(tf, "m_Father", None), "path_id", 0)
+        if par:
+            tf_children.setdefault(par, []).append(tpid)
+        else:
+            tf_roots.append(tpid)
 
-    audio_list = []
-    tex_list = []
-    go_interesting = []
+    out.append(f"Root Transforms in level1: {len(tf_roots)}")
+    for rt in tf_roots:
+        tf = tfs[rt]
+        gpid = getattr(getattr(tf, "m_GameObject", None), "path_id", 0)
+        go = gos.get(gpid)
+        p = tf.m_LocalPosition
+        ch = tf_children.get(rt, [])
+        out.append(f"  ROOT go={gpid} {getattr(go, 'm_Name', '?')!r} act={getattr(go, 'm_IsActive', '?')} pos=({p.x:.1f},{p.y:.1f},{p.z:.1f}) children={len(ch)}")
 
-    for fname in files:
-        af = env.file.files.get(fname)
-        if not af or not hasattr(af, "objects"):
-            continue
-        type_counts = {}
-        for pid, obj in af.objects.items():
-            tn = obj.type.name
-            type_counts[tn] = type_counts.get(tn, 0) + 1
-            if tn == "AudioClip":
-                d = read_safe(obj)
-                if d:
-                    res = getattr(d, "m_Resource", None)
-                    src = getattr(res, "m_Source", "") if res else ""
-                    sz = getattr(res, "m_Size", 0) if res else 0
-                    audio_list.append(
-                        f"[{fname}[{pid}]] {d.m_Name!r} ch={d.m_Channels} hz={d.m_Frequency} len={d.m_Length:.2f}s fmt={d.m_CompressionFormat} src={src!r} sz={sz}"
-                    )
-            elif tn == "Texture2D":
-                d = read_safe(obj)
-                if d:
-                    nm = d.m_Name or ""
-                    tex_list.append((fname, pid, d.m_Width, d.m_Height, d.m_TextureFormat, nm))
-                    nl = nm.lower()
-                    if (d.m_Width >= 64 and any(k in nl for k in (
-                        "sheru", "lion", "tripo", "suit", "sherni", "chhot", "police", "guard",
-                        "load", "splash", "menu", "logo", "icon", "jump", "run", "smash", "talk",
-                        "joystick", "empty", "tank", "camera", "map", "atlas", "stone", "pause",
-                        "building", "city", "sky", "shop", "house", "road", "paving", "ui"
-                    ))):
-                        try:
-                            img = d.image
-                            if max(img.size) > 512:
-                                img.thumbnail((512, 512))
-                            safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in nm)[:45]
-                            img.save(tex_preview_dir / f"{fname}_{pid}_{d.m_Width}x{d.m_Height}_{safe}.png")
-                        except Exception as ex:
-                            out.append(f"  tex decode err {fname}[{pid}] {nm!r}: {ex}")
-            elif tn == "GameObject" and fname.startswith("level"):
-                d = read_safe(obj)
-                if d:
-                    nl = (d.m_Name or "").lower()
-                    if any(k in nl for k in ("eye", "patch", "sheru", "sherni", "chhot", "lion", "tripo", "guard", "family", "airship", "plane", "pause", "jump", "talk", "fly")):
-                        go_interesting.append(f"{fname}[{pid}] {d.m_Name!r} act={d.m_IsActive}")
+    # Check building & city groups (depth 1-3 under city/env/buildings/map)
+    out.append("\n[BUILDING / CITY GROUPS & STATIC BATCHING CHECK]")
+    for gpid, go in gos.items():
+        nl = (go.m_Name or "").lower()
+        if any(k in nl for k in ("building", "city", "env", "house", "mansion", "airport", "police", "shop", "showroom", "school", "stadium", "mall", "tower", "road", "park", "ramp")):
+            tpid = go_to_tf.get(gpid)
+            if not tpid:
+                continue
+            ch = tf_children.get(tpid, [])
+            if len(ch) >= 3 or any(k in nl for k in ("buildings", "city", "env", "mansion", "airport", "police", "showroom", "school", "stadium")):
+                p = tfs[tpid].m_LocalPosition
+                # Count static-batched vs dynamic MeshRenderers among direct children
+                sb_cnt, dyn_cnt, col_cnt = 0, 0, 0
+                sample_ch = []
+                for c in ch[:12]:
+                    cgid = getattr(getattr(tfs[c], "m_GameObject", None), "path_id", 0)
+                    cgo = gos.get(cgid)
+                    cp = tfs[c].m_LocalPosition
+                    sub_info = ""
+                    if cgo:
+                        for co in get_comp_objs(cgo):
+                            if co.type.name == "MeshRenderer":
+                                mr = read_safe(co)
+                                sb = getattr(mr, "m_StaticBatchInfo", None) if mr else None
+                                sc = getattr(sb, "subMeshCount", 0) if sb else 0
+                                if sc > 0:
+                                    sb_cnt += 1
+                                else:
+                                    dyn_cnt += 1
+                                sub_info = f"(sb={sc})"
+                            elif co.type.name in ("BoxCollider", "MeshCollider"):
+                                col_cnt += 1
+                        sample_ch.append(f"{cgo.m_Name!r}@({cp.x:.1f},{cp.y:.1f},{cp.z:.1f}){sub_info}")
+                out.append(f"  GRP go={gpid} {go.m_Name!r} act={go.m_IsActive} pos=({p.x:.1f},{p.y:.1f},{p.z:.1f}) ch={len(ch)} sb={sb_cnt} dyn={dyn_cnt} col={col_cnt} sample={sample_ch[:5]}")
 
-        out.append(f"  {fname}: {dict(sorted(type_counts.items()))}")
-
-    out.append(f"AudioClips ({len(audio_list)}):")
-    for a in audio_list[:250]:
-        out.append("  " + a)
-    if len(audio_list) > 250:
-        out.append(f"  ... ({len(audio_list) - 250} more)")
-
-    out.append(f"Textures ({len(tex_list)} total, showing >=128px or UI):")
-    shown = 0
-    for fname, pid, w, h, fmt, nm in tex_list:
-        if max(w, h) >= 128 or any(k in nm.lower() for k in ("pause", "jump", "run", "talk", "logo", "icon", "sheru", "sherni", "suit", "tripo")):
-            out.append(f"  [{fname}[{pid}]] {w}x{h} fmt={fmt} {nm!r}")
-            shown += 1
-            if shown >= 260:
-                out.append("  ... (truncated)")
-                break
-
-    out.append(f"Interesting scene GameObjects ({len(go_interesting)}):")
-    for g in go_interesting[:120]:
-        out.append("  " + g)
-
-    if test_roundtrip:
-        try:
-            saved = env.file.save(packer="lz4")
-            out.append(f"ROUNDTRIP SAVE OK! packer=lz4 size={len(saved):,} bytes")
-            env2 = UnityPy.load(saved)
-            out.append(f"ROUNDTRIP RELOAD OK! files={len(env2.file.files)}")
-        except Exception as e:
-            out.append(f"ROUNDTRIP SAVE FAILED: {e}\n{traceback.format_exc()}")
+    # Check AudioClips used by AudioSources and MonoBehaviours
+    out.append("\n[AUDIOSOURCE & CHARACTER OBJECTS]")
+    for gpid, go in gos.items():
+        nl = (go.m_Name or "").lower()
+        if any(k in nl for k in ("sherni", "chhot", "sheru", "guard", "car fly", "bike fly", "suit fly", "flying", "neelami")):
+            comps = [c.type.name for c in get_comp_objs(go)]
+            tpid = go_to_tf.get(gpid)
+            p = tfs[tpid].m_LocalPosition if tpid else None
+            ps = f"({p.x:.1f},{p.y:.1f},{p.z:.1f})" if p else ""
+            out.append(f"  go={gpid} {go.m_Name!r} act={go.m_IsActive} pos={ps} comps={comps}")
 
 
 def main():
@@ -147,15 +155,16 @@ def main():
 
     meta = Path("v1_data/global-metadata.dat")
     if meta.exists():
-        inspect_metadata_v39(meta, out)
+        inspect_metadata_v39_raw(meta, out)
 
-    for label, p in [("data_unity3d", Path("v1_data/data.unity3d")), ("datapack_unity3d", Path("v1_data/datapack.unity3d"))]:
-        if p.exists():
-            inspect_bundle(label, p, out, out_dir, test_roundtrip=True)
+    dp = Path("v1_data/datapack.unity3d")
+    if dp.exists():
+        env = UnityPy.load(str(dp))
+        inspect_level1_scene(env, out)
 
     txt = "\n".join(out)
-    (out_dir / "v1_report.txt").write_text(txt, encoding="utf-8")
-    print(f"Wrote v1_report.txt ({len(txt):,} bytes, {len(out)} lines)")
+    (out_dir / "v1_deep2.txt").write_text(txt, encoding="utf-8")
+    print(f"Wrote v1_deep2.txt ({len(txt):,} bytes, {len(out)} lines)")
 
 
 if __name__ == "__main__":
