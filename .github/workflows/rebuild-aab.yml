@@ -118,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          java -Xmx4g -jar tools/apktool.jar b --aapt "$AAPT2_BIN" -o out/rebuilt-binary.apk decoded
+          java -Xmx4g -jar tools/apktool.jar b -o out/rebuilt-binary.apk decoded
           "$AAPT2_BIN" convert --output-format proto -o out/rebuilt-proto.apk out/rebuilt-binary.apk
           python3 scripts/package_aab.py --proto-apk out/rebuilt-proto.apk --out-module out/base.zip
           java -Xmx4g -jar tools/bundletool.jar build-bundle --modules=out/base.zip --output=out/sheru-simulator-unsigned.aab
