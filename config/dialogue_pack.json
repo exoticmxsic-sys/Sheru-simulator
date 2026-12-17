@@ -1,0 +1,1270 @@
+{
+  "fish_audio": {
+    "api_url": "https://api.fish.audio/v1/tts",
+    "voices": {
+      "sheru": "REPLACE_WITH_SHERU_FISH_MODEL_ID",
+      "wife": "REPLACE_WITH_SHERNI_FISH_MODEL_ID",
+      "child": "REPLACE_WITH_CHHOTU_FISH_MODEL_ID",
+      "guard": "REPLACE_WITH_GUARD_FISH_MODEL_ID",
+      "narrator": "REPLACE_WITH_NARRATOR_FISH_MODEL_ID"
+    }
+  },
+  "clips": [
+    {
+      "clip_name": "chhota-sheru-dialogue-intro",
+      "role": "child",
+      "duration_sec": 2.28,
+      "old_text": "chhota-sheru-dialogue-intro",
+      "new_text": "Boss Sheru aa gaye! Main Chhota X hoon — aaj mission pe saath le chalo!",
+      "enabled": true
+    },
+    {
+      "clip_name": "chhota-sheru-dialogue-only",
+      "role": "child",
+      "duration_sec": 4.78,
+      "old_text": "chhota-sheru-dialogue-only",
+      "new_text": "Papa, poora X City aapko dekh raha hai — aaj apna naya record banana hai!",
+      "enabled": true
+    },
+    {
+      "clip_name": "child_03cf8c72",
+      "role": "child",
+      "duration_sec": 3.9,
+      "old_text": "Yaaay! Abbu duniya ke sab se acche Abbu hain!",
+      "new_text": "Yaaay! Abbu duniya ke sab se acche Abbu hain!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_0fc4b8e0",
+      "role": "child",
+      "duration_sec": 3.47,
+      "old_text": "Abbu, mujhe aap ko bohat saari baatein batani hain!",
+      "new_text": "Abbu, mujhe aap ko bohat saari baatein batani hain!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_112e5920",
+      "role": "child",
+      "duration_sec": 7.15,
+      "old_text": "Gift?! Sach mein? Mujhe ek bohat bara robot chahiye... ya shayad ek sher ka bacha!",
+      "new_text": "Gift?! Sach mein? Mujhe ek bohat bara robot chahiye... ya shayad ek sher ka bacha!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_1693fc65",
+      "role": "child",
+      "duration_sec": 5.74,
+      "old_text": "Yay! Abbu mujhse khush hain! Main bada hoke aap jaisa Sheru banunga!",
+      "new_text": "Yay! Abbu mujhse khush hain! Main bada hoke aap jaisa Sheru banunga!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_1ffda4e0",
+      "role": "child",
+      "duration_sec": 2.73,
+      "old_text": "Roar! Main sher hoon!",
+      "new_text": "Roar! Main sher hoon!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_2caddfab",
+      "role": "child",
+      "duration_sec": 4.82,
+      "old_text": "Abbu, ek raaz bataun? Ammi ke paas aaj mithai ka dabba hai!",
+      "new_text": "Abbu, ek raaz bataun? Ammi ke paas aaj mithai ka dabba hai!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_2fe7af7a",
+      "role": "child",
+      "duration_sec": 4.77,
+      "old_text": "Shhh! Dheere bolo Abbu... Ammi sun legi!",
+      "new_text": "Shhh! Dheere bolo Abbu... Ammi sun legi!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_367b62b1",
+      "role": "child",
+      "duration_sec": 4.75,
+      "old_text": "Hehe! Main jeet gaya! Abbu, aap dheere ho!",
+      "new_text": "Hehe! Main jeet gaya! Abbu, aap dheere ho!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_3ac8708d",
+      "role": "child",
+      "duration_sec": 5.38,
+      "old_text": "Okay Abbu... main Ammi se pooch lunga. Aap bohat achay hain!",
+      "new_text": "Okay Abbu... main Ammi se pooch lunga. Aap bohat achay hain!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_3dcdc67e",
+      "role": "child",
+      "duration_sec": 2.46,
+      "old_text": "Main bhi bade ho ke Sheru banunga!",
+      "new_text": "Main bhi bade ho ke Sheru banunga!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_43dc4218",
+      "role": "child",
+      "duration_sec": 2.39,
+      "old_text": "Abbu, mujhse baat karo na!",
+      "new_text": "Abbu, mujhse baat karo na!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_477884ea",
+      "role": "child",
+      "duration_sec": 1.87,
+      "old_text": "Pakro mujhe Abbu!",
+      "new_text": "Pakro mujhe Abbu!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_4a9afb77",
+      "role": "child",
+      "duration_sec": 2.41,
+      "old_text": "Ammi ko mat batana, please!",
+      "new_text": "Ammi ko mat batana, please!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_4d4887b4",
+      "role": "child",
+      "duration_sec": 4.39,
+      "old_text": "Yaaay! Thank you Abbu! Bas das minute!",
+      "new_text": "Yaaay! Thank you Abbu! Bas das minute!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_4f018322",
+      "role": "child",
+      "duration_sec": 5.25,
+      "old_text": "Wow Abbu! Itne saare paise! Main apna gullak bharunga!",
+      "new_text": "Wow Abbu! Itne saare paise! Main apna gullak bharunga!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_58153db3",
+      "role": "child",
+      "duration_sec": 4.89,
+      "old_text": "Okay Abbu... phir kabhi khelenge. Main yahin hoon!",
+      "new_text": "Okay Abbu... phir kabhi khelenge. Main yahin hoon!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_59b446c4",
+      "role": "child",
+      "duration_sec": 5.49,
+      "old_text": "Theek hai... main roz doodh bhi piyunga! Phir main bhi bada ho jaunga!",
+      "new_text": "Theek hai... main roz doodh bhi piyunga! Phir main bhi bada ho jaunga!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_6052d1d2",
+      "role": "child",
+      "duration_sec": 2.84,
+      "old_text": "Main to tez hoon! Hehe!",
+      "new_text": "Main to tez hoon! Hehe!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_6b6c02af",
+      "role": "child",
+      "duration_sec": 2.01,
+      "old_text": "Aao aao, pakdo!",
+      "new_text": "Aao aao, pakdo!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_7059d9db",
+      "role": "child",
+      "duration_sec": 1.87,
+      "old_text": "Wada?",
+      "new_text": "Wada?",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_70ce82db",
+      "role": "child",
+      "duration_sec": 4.57,
+      "old_text": "Hehehe! Tin baar pakad ke dikhao! Bhaaag!",
+      "new_text": "Hehehe! Tin baar pakad ke dikhao! Bhaaag!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_72a3f8b9",
+      "role": "child",
+      "duration_sec": 4.98,
+      "old_text": "Abbu ne mujhe pakad liya! Aap jeet gaye! Hip hip hurray!",
+      "new_text": "Abbu ne mujhe pakad liya! Aap jeet gaye! Hip hip hurray!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_72b37376",
+      "role": "child",
+      "duration_sec": 4.66,
+      "old_text": "Wait... main to khud sher ka bacha hoon! Hehe.",
+      "new_text": "Wait... main to khud sher ka bacha hoon! Hehe.",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_72d4c253",
+      "role": "child",
+      "duration_sec": 2.64,
+      "old_text": "Hehe, mujhe koi pakad nahi sakta!",
+      "new_text": "Hehe, mujhe koi pakad nahi sakta!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_73abecf4",
+      "role": "child",
+      "duration_sec": 3.81,
+      "old_text": "Thank you Abbu! Aap sab se best Abbu hain!",
+      "new_text": "Thank you Abbu! Aap sab se best Abbu hain!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_78f904ca",
+      "role": "child",
+      "duration_sec": 2.57,
+      "old_text": "Abbu, abbu, suno na!",
+      "new_text": "Abbu, abbu, suno na!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_8004a3c7",
+      "role": "child",
+      "duration_sec": 4.37,
+      "old_text": "Nahi nahi nahi Abbu! Main aapko apni chocolate dunga!",
+      "new_text": "Nahi nahi nahi Abbu! Main aapko apni chocolate dunga!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_81a7cbd3",
+      "role": "child",
+      "duration_sec": 2.71,
+      "old_text": "Haay! Phir se bhaago!",
+      "new_text": "Haay! Phir se bhaago!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_81dd681c",
+      "role": "child",
+      "duration_sec": 2.57,
+      "old_text": "Pakad liya! Hahaha!",
+      "new_text": "Pakad liya! Hahaha!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_8990eb44",
+      "role": "child",
+      "duration_sec": 2.25,
+      "old_text": "Abbu, mujhse khelo na!",
+      "new_text": "Abbu, mujhse khelo na!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_8eb00fa8",
+      "role": "child",
+      "duration_sec": 3.96,
+      "old_text": "Yay! Main abhi jaa ke apni kitaab laata hoon!",
+      "new_text": "Yay! Main abhi jaa ke apni kitaab laata hoon!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_90a09ae5",
+      "role": "child",
+      "duration_sec": 4.68,
+      "old_text": "Uff Abbu... theek hai... magar phir khelna zaroor!",
+      "new_text": "Uff Abbu... theek hai... magar phir khelna zaroor!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_9902331c",
+      "role": "child",
+      "duration_sec": 4.91,
+      "old_text": "Yay! Chalo chalo! Pakro mujhe Abbu, pakro!",
+      "new_text": "Yay! Chalo chalo! Pakro mujhe Abbu, pakro!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_a6fe1b6c",
+      "role": "child",
+      "duration_sec": 4.82,
+      "old_text": "Main bilkul aap jaisa bahadur ban raha hoon! Dekho meri dahaad!",
+      "new_text": "Main bilkul aap jaisa bahadur ban raha hoon! Dekho meri dahaad!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_acf2e9ce",
+      "role": "child",
+      "duration_sec": 3.85,
+      "old_text": "Wow Abbu! Ye to superhero wala suit hai!",
+      "new_text": "Wow Abbu! Ye to superhero wala suit hai!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_b507839a",
+      "role": "child",
+      "duration_sec": 4.96,
+      "old_text": "Abbu, aap bahar bade bade kaam karte ho na? Mujhe bhi sikhao na!",
+      "new_text": "Abbu, aap bahar bade bade kaam karte ho na? Mujhe bhi sikhao na!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_b9e4640a",
+      "role": "child",
+      "duration_sec": 1.87,
+      "old_text": "... Aadhi.",
+      "new_text": "... Aadhi.",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_c79d31b2",
+      "role": "child",
+      "duration_sec": 2.8,
+      "old_text": "Theek hai Abbu, phir kabhi khelenge!",
+      "new_text": "Theek hai Abbu, phir kabhi khelenge!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_dadd689e",
+      "role": "child",
+      "duration_sec": 2.32,
+      "old_text": "Aap hamesha 'dekhte hain' kehte hain...",
+      "new_text": "Aap hamesha 'dekhte hain' kehte hain...",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_dbd21fcc",
+      "role": "child",
+      "duration_sec": 3.45,
+      "old_text": "Abbu ne pakad liya! Ab main bhaagta hoon!",
+      "new_text": "Abbu ne pakad liya! Ab main bhaagta hoon!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_dd0fd713",
+      "role": "child",
+      "duration_sec": 4.98,
+      "old_text": "Abbu! Mujhe bor ho raha hai... chalo koi khel khelte hain!",
+      "new_text": "Abbu! Mujhe bor ho raha hai... chalo koi khel khelte hain!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_defd8d0a",
+      "role": "child",
+      "duration_sec": 2.77,
+      "old_text": "Yay! Abbu ghar aa gaye!",
+      "new_text": "Yay! Abbu ghar aa gaye!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_df57529f",
+      "role": "child",
+      "duration_sec": 5.76,
+      "old_text": "Ummm... maine sirf ek gamla toda hai... aur ek chhota sa photo frame...",
+      "new_text": "Ummm... maine sirf ek gamla toda hai... aur ek chhota sa photo frame...",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_e2543bf2",
+      "role": "child",
+      "duration_sec": 1.87,
+      "old_text": "ROAAAR!",
+      "new_text": "ROAAAR!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_e443a29d",
+      "role": "child",
+      "duration_sec": 3.13,
+      "old_text": "Abbu abbu! Meri baat suno!",
+      "new_text": "Abbu abbu! Meri baat suno!",
+      "enabled": false
+    },
+    {
+      "clip_name": "Do you want to play this mission",
+      "role": "narrator",
+      "duration_sec": 2.02,
+      "old_text": "Do you want to play this mission",
+      "new_text": "Naya X-Mission ready hai — kya aap shuru karne ke liye taiyar hain?",
+      "enabled": true
+    },
+    {
+      "clip_name": "papa-aaj-sunday-hai-mobile-do-na",
+      "role": "child",
+      "duration_sec": 4.03,
+      "old_text": "papa-aaj-sunday-hai-mobile-do-na",
+      "new_text": "Boss Papa, aaj Sunday hai! Gaming phone do na, warna Ammi ko raaz bata dunga!",
+      "enabled": true
+    },
+    {
+      "clip_name": "papa-kal-se-english-sikhaunga",
+      "role": "child",
+      "duration_sec": 2.45,
+      "old_text": "papa-kal-se-english-sikhaunga",
+      "new_text": "Papa, kal se main aapko pro English aur coding dono sikhaunga!",
+      "enabled": true
+    },
+    {
+      "clip_name": "papa-main-canada-se-wapis-aa-gaya",
+      "role": "child",
+      "duration_sec": 2.88,
+      "old_text": "papa-main-canada-se-wapis-aa-gaya",
+      "new_text": "Papa, Canada tour khatam! Ab main X Mansion sambhalne wapas aa gaya!",
+      "enabled": true
+    },
+    {
+      "clip_name": "Reach and kill all gangsters, then take over the godown.",
+      "role": "narrator",
+      "duration_sec": 3.77,
+      "old_text": "Reach and kill all gangsters, then take over the godown.",
+      "new_text": "Sabhi rival gangsters ko khatam karo aur godown par X LLC ka kabza jamao!",
+      "enabled": true
+    },
+    {
+      "clip_name": "Reach the destination, kill all enemies, steal the package",
+      "role": "narrator",
+      "duration_sec": 4.49,
+      "old_text": "Reach the destination, kill all enemies, steal the package",
+      "new_text": "Target location par pahuncho, dushmano ko hatao aur secret package uthao!",
+      "enabled": true
+    },
+    {
+      "clip_name": "sheru-bhai-amount-voice",
+      "role": "sheru",
+      "duration_sec": 10.08,
+      "old_text": "sheru-bhai-amount-voice",
+      "new_text": "Ye rakh X Treasury ka cash — sheher mein jab bhi zaroorat ho, Sheru X hamesha ready hai!",
+      "enabled": true
+    },
+    {
+      "clip_name": "sheru-bhai-suit-technology-line",
+      "role": "sheru",
+      "duration_sec": 5.21,
+      "old_text": "sheru-bhai-suit-technology-line",
+      "new_text": "Ye aam suit nahi, X-Tech armored royal edition hai — dushman dekhte hi peeche hat jayenge!",
+      "enabled": true
+    },
+    {
+      "clip_name": "sheru_02604712",
+      "role": "sheru",
+      "duration_sec": 2.61,
+      "old_text": "Chalo, pehle roar karke dikhao.",
+      "new_text": "Chalo, pehle roar karke dikhao.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_0282aa0e",
+      "role": "sheru",
+      "duration_sec": 2.46,
+      "old_text": "Ghar ki kya khabar hai?",
+      "new_text": "Ghar ki kya khabar hai?",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_032d1a84",
+      "role": "sheru",
+      "duration_sec": 2.59,
+      "old_text": "Main uske liye gift laya hoon.",
+      "new_text": "Main uske liye gift laya hoon.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_0eedce2b",
+      "role": "sheru",
+      "duration_sec": 3.31,
+      "old_text": "Main usse khelta hoon, tum fikar mat karo.",
+      "new_text": "Main usse khelta hoon, tum fikar mat karo.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_196b79b0",
+      "role": "sheru",
+      "duration_sec": 1.92,
+      "old_text": "Gift chahiye kya?",
+      "new_text": "Gift chahiye kya?",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_1e7af50a",
+      "role": "sheru",
+      "duration_sec": 2.23,
+      "old_text": "Chalo khelte hain!",
+      "new_text": "Chalo khelte hain!",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_283110c8",
+      "role": "sheru",
+      "duration_sec": 4.08,
+      "old_text": "Haha! Tu to mera sher bacha hai.",
+      "new_text": "Haha! Tu to mera sher bacha hai.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_2913db10",
+      "role": "sheru",
+      "duration_sec": 3.9,
+      "old_text": "Chhota kahan hai? Nazar nahi aa raha.",
+      "new_text": "Chhota kahan hai? Nazar nahi aa raha.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_2e3e10ac",
+      "role": "sheru",
+      "duration_sec": 2.3,
+      "old_text": "Pehle bada ho jao beta.",
+      "new_text": "Pehle bada ho jao beta.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_332c9989",
+      "role": "sheru",
+      "duration_sec": 2.48,
+      "old_text": "Mujhe batao, aaj kya kiya?",
+      "new_text": "Mujhe batao, aaj kya kiya?",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_33316bf8",
+      "role": "sheru",
+      "duration_sec": 3.31,
+      "old_text": "Kuch khaas nahi, bas tumhein dekhne aaya tha.",
+      "new_text": "Kuch khaas nahi, bas tumhein dekhne aaya tha.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_3b3587d8",
+      "role": "sheru",
+      "duration_sec": 1.94,
+      "old_text": "Ammi ko bata doon?",
+      "new_text": "Ammi ko bata doon?",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_3dec2ba8",
+      "role": "sheru",
+      "duration_sec": 4.21,
+      "old_text": "Fikar mat karo, main wapas aaunga. Hamesha.",
+      "new_text": "Fikar mat karo, main wapas aaunga. Hamesha.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_3f735247",
+      "role": "sheru",
+      "duration_sec": 2.46,
+      "old_text": "Le lo, thori der ke liye.",
+      "new_text": "Le lo, thori der ke liye.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_46f618c1",
+      "role": "sheru",
+      "duration_sec": 2.44,
+      "old_text": "Pakka wada, pehle padhai.",
+      "new_text": "Pakka wada, pehle padhai.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_4b9ec195",
+      "role": "sheru",
+      "duration_sec": 2.75,
+      "old_text": "Bolo beta, kya baat hai?",
+      "new_text": "Bolo beta, kya baat hai?",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_4bc43400",
+      "role": "sheru",
+      "duration_sec": 2.52,
+      "old_text": "Pehle mera naya suit dekho!",
+      "new_text": "Pehle mera naya suit dekho!",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_51cc27dd",
+      "role": "sheru",
+      "duration_sec": 2.08,
+      "old_text": "Tum theek keh rahi ho.",
+      "new_text": "Tum theek keh rahi ho.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_5b77566a",
+      "role": "sheru",
+      "duration_sec": 2.08,
+      "old_text": "Pehle homework kar lo.",
+      "new_text": "Pehle homework kar lo.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_5fc8b65e",
+      "role": "sheru",
+      "duration_sec": 2.64,
+      "old_text": "Aur sunao, kya naya hai?",
+      "new_text": "Aur sunao, kya naya hai?",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_616a7f28",
+      "role": "sheru",
+      "duration_sec": 2.75,
+      "old_text": "Aur aaj ka kya plan hai?",
+      "new_text": "Aur aaj ka kya plan hai?",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_621f0321",
+      "role": "sheru",
+      "duration_sec": 3.0,
+      "old_text": "Chalo, pakra-pakri khelte hain!",
+      "new_text": "Chalo, pakra-pakri khelte hain!",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_622ab2f6",
+      "role": "sheru",
+      "duration_sec": 3.85,
+      "old_text": "Hahaha! Theek hai, ye raaz apna.",
+      "new_text": "Hahaha! Theek hai, ye raaz apna.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_62d87db8",
+      "role": "sheru",
+      "duration_sec": 2.39,
+      "old_text": "Kitaab padh lo thori der.",
+      "new_text": "Kitaab padh lo thori der.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_63bf2252",
+      "role": "sheru",
+      "duration_sec": 2.44,
+      "old_text": "Bas haal poochne aaya tha.",
+      "new_text": "Bas haal poochne aaya tha.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_67fa73c5",
+      "role": "sheru",
+      "duration_sec": 2.77,
+      "old_text": "Abhi ke liye ye amount rakh lo.",
+      "new_text": "Abhi ke liye ye amount rakh lo.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_69268227",
+      "role": "sheru",
+      "duration_sec": 2.39,
+      "old_text": "Chalo chori karte hain!",
+      "new_text": "Chalo chori karte hain!",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_6a60c22f",
+      "role": "sheru",
+      "duration_sec": 3.6,
+      "old_text": "Mera sher beta! Kaisa hai?",
+      "new_text": "Mera sher beta! Kaisa hai?",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_70e0436d",
+      "role": "sheru",
+      "duration_sec": 2.23,
+      "old_text": "Chalo, ab chai pilao.",
+      "new_text": "Chalo, ab chai pilao.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_73df5cb2",
+      "role": "sheru",
+      "duration_sec": 2.71,
+      "old_text": "Wo mera chhota sher hai!",
+      "new_text": "Wo mera chhota sher hai!",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_7e6316fe",
+      "role": "sheru",
+      "duration_sec": 2.73,
+      "old_text": "Nahi beta, ijazat se lena.",
+      "new_text": "Nahi beta, ijazat se lena.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_9753a232",
+      "role": "sheru",
+      "duration_sec": 2.82,
+      "old_text": "Robot le aaunga, agle hafte.",
+      "new_text": "Robot le aaunga, agle hafte.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_a270c439",
+      "role": "sheru",
+      "duration_sec": 2.68,
+      "old_text": "Pakro mujhe wala khel shuru karo!",
+      "new_text": "Pakro mujhe wala khel shuru karo!",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_afa2975d",
+      "role": "sheru",
+      "duration_sec": 2.82,
+      "old_text": "Sheher ko meri zaroorat hai, Begum.",
+      "new_text": "Sheher ko meri zaroorat hai, Begum.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_b4507b3c",
+      "role": "sheru",
+      "duration_sec": 4.41,
+      "old_text": "Nahi, aaj family time hai! Pakro mujhe!",
+      "new_text": "Nahi, aaj family time hai! Pakro mujhe!",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_b6525923",
+      "role": "sheru",
+      "duration_sec": 2.9,
+      "old_text": "Abhi nahi, pehle kaam khatam kar loon.",
+      "new_text": "Abhi nahi, pehle kaam khatam kar loon.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_bbdbf279",
+      "role": "sheru",
+      "duration_sec": 2.01,
+      "old_text": "Shabash mere sher!",
+      "new_text": "Shabash mere sher!",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_cbf4a357",
+      "role": "sheru",
+      "duration_sec": 2.48,
+      "old_text": "Haan, bhook lagi hai.",
+      "new_text": "Haan, bhook lagi hai.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_cd763c86",
+      "role": "sheru",
+      "duration_sec": 3.29,
+      "old_text": "Wah! Mera chhota professor!",
+      "new_text": "Wah! Mera chhota professor!",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_d28d2125",
+      "role": "sheru",
+      "duration_sec": 3.16,
+      "old_text": "Aaj sheher mein ek bara mission hai...",
+      "new_text": "Aaj sheher mein ek bara mission hai...",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_de6bdc1d",
+      "role": "sheru",
+      "duration_sec": 2.61,
+      "old_text": "Chai ka dil kar raha hai.",
+      "new_text": "Chai ka dil kar raha hai.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_e84667d8",
+      "role": "sheru",
+      "duration_sec": 2.08,
+      "old_text": "Dekhte hain.",
+      "new_text": "Dekhte hain.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_f0338bcb",
+      "role": "sheru",
+      "duration_sec": 2.52,
+      "old_text": "Aaram baad mein, pehle sheher.",
+      "new_text": "Aaram baad mein, pehle sheher.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_f1701063",
+      "role": "sheru",
+      "duration_sec": 5.09,
+      "old_text": "???",
+      "new_text": "",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_f78dc4a7",
+      "role": "sheru",
+      "duration_sec": 2.37,
+      "old_text": "Usay mere paas bhej do.",
+      "new_text": "Usay mere paas bhej do.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_fcb8b13a",
+      "role": "sheru",
+      "duration_sec": 2.01,
+      "old_text": "Skip, abhi nahi.",
+      "new_text": "Skip, abhi nahi.",
+      "enabled": false
+    },
+    {
+      "clip_name": "sheru_fdf4448b",
+      "role": "sheru",
+      "duration_sec": 2.73,
+      "old_text": "Meri jaan, tum meri taqat ho.",
+      "new_text": "Meri jaan, tum meri taqat ho.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_13466d06",
+      "role": "wife",
+      "duration_sec": 2.57,
+      "old_text": "Idhar aao na, baat karte hain.",
+      "new_text": "Idhar aao na, baat karte hain.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_205790c2",
+      "role": "wife",
+      "duration_sec": 5.11,
+      "old_text": "Bas do minute! Tum aaram se baitho, main khud laati hoon.",
+      "new_text": "Bas do minute! Tum aaram se baitho, main khud laati hoon.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_295fbd65",
+      "role": "wife",
+      "duration_sec": 1.92,
+      "old_text": "Allah khair rakhe...",
+      "new_text": "Allah khair rakhe...",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_3228bfd1",
+      "role": "wife",
+      "duration_sec": 4.1,
+      "old_text": "Har baar dil dhak dhak karta hai jab tum bahar jaate ho...",
+      "new_text": "Har baar dil dhak dhak karta hai jab tum bahar jaate ho...",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_349a723f",
+      "role": "wife",
+      "duration_sec": 2.76,
+      "old_text": "Aaj ka khana tumhari pasand ka hai.",
+      "new_text": "Aaj ka khana tumhari pasand ka hai.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_3a780348",
+      "role": "wife",
+      "duration_sec": 3.96,
+      "old_text": "Aap phir aa gaye? Kuch chahiye tha, Sheru?",
+      "new_text": "Aap phir aa gaye? Kuch chahiye tha, Sheru?",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_3e942926",
+      "role": "wife",
+      "duration_sec": 5.71,
+      "old_text": "Chalo ab baatein mat banao. Magar... mujhe bhi acha laga.",
+      "new_text": "Chalo ab baatein mat banao. Magar... mujhe bhi acha laga.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_45366853",
+      "role": "wife",
+      "duration_sec": 4.8,
+      "old_text": "Hello, Sheru! Aao andar aao.",
+      "new_text": "Hello, Sheru! Aao andar aao.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_462f211f",
+      "role": "wife",
+      "duration_sec": 6.31,
+      "old_text": "Aww! Wo to khushi se uchhal parega. Bas zyada na bigarna usay.",
+      "new_text": "Aww! Wo to khushi se uchhal parega. Bas zyada na bigarna usay.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_46ae9983",
+      "role": "wife",
+      "duration_sec": 5.47,
+      "old_text": "Mujhe tum par poora bharosa hai. Meri dua tumhare saath hai, Sheru.",
+      "new_text": "Mujhe tum par poora bharosa hai. Meri dua tumhare saath hai, Sheru.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_47a2c9ee",
+      "role": "wife",
+      "duration_sec": 6.36,
+      "old_text": "Abhi abhi sofe ke aas paas daur raha tha. Zara dekho, kahin kuch tod na de!",
+      "new_text": "Abhi abhi sofe ke aas paas daur raha tha. Zara dekho, kahin kuch tod na de!",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_4af9738a",
+      "role": "wife",
+      "duration_sec": 3.1,
+      "old_text": "Aap aa gaye! Chai bana doon?",
+      "new_text": "Aap aa gaye! Chai bana doon?",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_4dc45d8a",
+      "role": "wife",
+      "duration_sec": 4.66,
+      "old_text": "Hai Allah... itne saal baad bhi tum aisi baatein karte ho?",
+      "new_text": "Hai Allah... itne saal baad bhi tum aisi baatein karte ho?",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_63b18375",
+      "role": "wife",
+      "duration_sec": 2.62,
+      "old_text": "Sheru, baat sun lo zara.",
+      "new_text": "Sheru, baat sun lo zara.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_65e0472d",
+      "role": "wife",
+      "duration_sec": 4.08,
+      "old_text": "Chhote ko dekhna zara, kahin sofe par kood na raha ho.",
+      "new_text": "Chhote ko dekhna zara, kahin sofe par kood na raha ho.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_6db11630",
+      "role": "wife",
+      "duration_sec": 4.3,
+      "old_text": "Sheru! Allah ka shukar, khair se aaye.",
+      "new_text": "Sheru! Allah ka shukar, khair se aaye.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_77ed40ea",
+      "role": "wife",
+      "duration_sec": 8.09,
+      "old_text": "Hello, Sheru! Aaj bohat der laga di aane mein... sab khair to hai na?",
+      "new_text": "Hello, Sheru! Aaj bohat der laga di aane mein... sab khair to hai na?",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_7cd5226a",
+      "role": "wife",
+      "duration_sec": 5.33,
+      "old_text": "Bilkul tumhari tarah! Ab jao, uske saath thora waqt guzaro.",
+      "new_text": "Bilkul tumhari tarah! Ab jao, uske saath thora waqt guzaro.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_847f2397",
+      "role": "wife",
+      "duration_sec": 7.18,
+      "old_text": "Theek hai... magar sehat ka khayal rakhna. Der mat karna, warna khana thanda ho jayega!",
+      "new_text": "Theek hai... magar sehat ka khayal rakhna. Der mat karna, warna khana thanda ho jayega!",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_89ed4f2c",
+      "role": "wife",
+      "duration_sec": 6.31,
+      "old_text": "Allah ka shukar hai. Tum bahar jitne bhi bade sher ho, ghar mein sirf hamare Sheru ho.",
+      "new_text": "Allah ka shukar hai. Tum bahar jitne bhi bade sher ho, ghar mein sirf hamare Sheru ho.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_9470428b",
+      "role": "wife",
+      "duration_sec": 5.83,
+      "old_text": "Haan haan jao... magar yaad rakhna, shararat mein tumse bhi do kadam aage hai!",
+      "new_text": "Haan haan jao... magar yaad rakhna, shararat mein tumse bhi do kadam aage hai!",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_96a6d371",
+      "role": "wife",
+      "duration_sec": 7.92,
+      "old_text": "Haan, aur ek khabar... chhote ko aaj teen baar sofe se kudte dekha. Mashallah bohat tez hai!",
+      "new_text": "Haan, aur ek khabar... chhote ko aaj teen baar sofe se kudte dekha. Mashallah bohat tez hai!",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_9ab170bf",
+      "role": "wife",
+      "duration_sec": 4.63,
+      "old_text": "Abhi laati hoon! Aaj ilaichi wali chai banaungi.",
+      "new_text": "Abhi laati hoon! Aaj ilaichi wali chai banaungi.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_9c72f519",
+      "role": "wife",
+      "duration_sec": 6.12,
+      "old_text": "Haan, tum sheher ke sher ho. Magar yaad rakhna, ghar ka sher bhi tum hi ho!",
+      "new_text": "Haan, tum sheher ke sher ho. Magar yaad rakhna, ghar ka sher bhi tum hi ho!",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_9de76032",
+      "role": "wife",
+      "duration_sec": 3.38,
+      "old_text": "Mission? Phir se khatron mein jaoge?",
+      "new_text": "Mission? Phir se khatron mein jaoge?",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_a5559561",
+      "role": "wife",
+      "duration_sec": 6.89,
+      "old_text": "Wo? Poore ghar mein dhoom machata phir raha hai. Subah se tumhara intezar kar raha tha!",
+      "new_text": "Wo? Poore ghar mein dhoom machata phir raha hai. Subah se tumhara intezar kar raha tha!",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_aa00577b",
+      "role": "wife",
+      "duration_sec": 5.98,
+      "old_text": "Tum bhi meri taqat ho, Sheru. Hum dono ek doosre ke sher aur sherni hain.",
+      "new_text": "Tum bhi meri taqat ho, Sheru. Hum dono ek doosre ke sher aur sherni hain.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_c0d91360",
+      "role": "wife",
+      "duration_sec": 6.36,
+      "old_text": "Chhota aaj phir tumhari tasveer ko salaam kar raha tha. Kehta hai: Abbu superhero hain!",
+      "new_text": "Chhota aaj phir tumhari tasveer ko salaam kar raha tha. Kehta hai: Abbu superhero hain!",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_c2e6ee96",
+      "role": "wife",
+      "duration_sec": 6.0,
+      "old_text": "Sheru, aaj kal tum bohat bhaag daud mein ho. Thora aaram bhi kar liya karo.",
+      "new_text": "Sheru, aaj kal tum bohat bhaag daud mein ho. Thora aaram bhi kar liya karo.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_c59a69f3",
+      "role": "wife",
+      "duration_sec": 7.01,
+      "old_text": "???",
+      "new_text": "",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_c6e8ef4f",
+      "role": "wife",
+      "duration_sec": 4.56,
+      "old_text": "Khana lagwa doon? Aaj tumhari pasand ka pulao bana hai.",
+      "new_text": "Khana lagwa doon? Aaj tumhari pasand ka pulao bana hai.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_cdaa1426",
+      "role": "wife",
+      "duration_sec": 5.86,
+      "old_text": "Wo to khud tumhein dhoond raha hoga. Idhar udhar dekho, dhoom macha raha hoga.",
+      "new_text": "Wo to khud tumhein dhoond raha hoga. Idhar udhar dekho, dhoom macha raha hoga.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_e2b80978",
+      "role": "wife",
+      "duration_sec": 9.12,
+      "old_text": "Ghar ki khabar? Sab theek. Bijli ka bill, dhobi ka hisaab, aur chhote ka school ka kaam. Bas.",
+      "new_text": "Ghar ki khabar? Sab theek. Bijli ka bill, dhobi ka hisaab, aur chhote ka school ka kaam. Bas.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_e98fc8c8",
+      "role": "wife",
+      "duration_sec": 5.21,
+      "old_text": "Itna khayal rakhte ho hamara. Allah tumhein har burai se bachaye.",
+      "new_text": "Itna khayal rakhte ho hamara. Allah tumhein har burai se bachaye.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_ea101308",
+      "role": "wife",
+      "duration_sec": 4.46,
+      "old_text": "???",
+      "new_text": "",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_eae01f73",
+      "role": "wife",
+      "duration_sec": 5.23,
+      "old_text": "Chhota roz poochta hai: Abbu kab aayenge? Usay mayoos mat karna.",
+      "new_text": "Chhota roz poochta hai: Abbu kab aayenge? Usay mayoos mat karna.",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_f20d9efc",
+      "role": "wife",
+      "duration_sec": 3.17,
+      "old_text": "Ghar ki raunaq sirf tumse hai, Sheru.",
+      "new_text": "Ghar ki raunaq sirf tumse hai, Sheru.",
+      "enabled": false
+    },
+    {
+      "clip_name": "board_1",
+      "role": "guard",
+      "duration_sec": 3.58,
+      "old_text": "board_1",
+      "new_text": "Boss gaadi mein aa gaye! Security squad, position lo!",
+      "enabled": true
+    },
+    {
+      "clip_name": "board_2",
+      "role": "guard",
+      "duration_sec": 1.87,
+      "old_text": "board_2",
+      "new_text": "Vehicle secure hai Boss! Chaliye nikalte hain!",
+      "enabled": true
+    },
+    {
+      "clip_name": "child_56b4012e",
+      "role": "child",
+      "duration_sec": 3.24,
+      "old_text": "Main padhai kar raha hoon, Abbu!",
+      "new_text": "Main padhai kar raha hoon, Abbu!",
+      "enabled": false
+    },
+    {
+      "clip_name": "child_57e9a7d8",
+      "role": "child",
+      "duration_sec": 3.29,
+      "old_text": "Yaaay! Mobile mil gaya!",
+      "new_text": "Yaaay! Mobile mil gaya!",
+      "enabled": false
+    },
+    {
+      "clip_name": "clear_1",
+      "role": "guard",
+      "duration_sec": 2.54,
+      "old_text": "clear_1",
+      "new_text": "Area bilkul clear hai Boss! Koi khatra nahi.",
+      "enabled": true
+    },
+    {
+      "clip_name": "clear_2",
+      "role": "guard",
+      "duration_sec": 3.55,
+      "old_text": "clear_2",
+      "new_text": "Saare rivals saaf ho gaye, Boss. Sector safe hai!",
+      "enabled": true
+    },
+    {
+      "clip_name": "exit_1",
+      "role": "guard",
+      "duration_sec": 2.95,
+      "old_text": "exit_1",
+      "new_text": "Vehicle se bahar nikal rahe hain, perimeter cover rakho!",
+      "enabled": true
+    },
+    {
+      "clip_name": "exit_2",
+      "role": "guard",
+      "duration_sec": 2.4,
+      "old_text": "exit_2",
+      "new_text": "Boss bahar aa rahe hain — Z+ ghera tight rakho!",
+      "enabled": true
+    },
+    {
+      "clip_name": "follow_1",
+      "role": "guard",
+      "duration_sec": 3.84,
+      "old_text": "follow_1",
+      "new_text": "Copy Boss! Hum aapke peeche aa rahe hain.",
+      "enabled": true
+    },
+    {
+      "clip_name": "follow_2",
+      "role": "guard",
+      "duration_sec": 2.88,
+      "old_text": "follow_2",
+      "new_text": "Z+ Security on the move! Aap aage badho Boss.",
+      "enabled": true
+    },
+    {
+      "clip_name": "sheru_575b1ebf",
+      "role": "sheru",
+      "duration_sec": 5.35,
+      "old_text": "Hello, Begum. Sab khair hai, bas kaam tha.",
+      "new_text": "Hello, Begum. Sab khair hai, bas kaam tha.",
+      "enabled": false
+    },
+    {
+      "clip_name": "spot_1",
+      "role": "guard",
+      "duration_sec": 3.62,
+      "old_text": "spot_1",
+      "new_text": "Alert! Dushman dikha hai, firing shuru!",
+      "enabled": true
+    },
+    {
+      "clip_name": "spot_2",
+      "role": "guard",
+      "duration_sec": 2.69,
+      "old_text": "spot_2",
+      "new_text": "Target locked! Rivals ko gher lo!",
+      "enabled": true
+    },
+    {
+      "clip_name": "spot_3",
+      "role": "guard",
+      "duration_sec": 3.41,
+      "old_text": "spot_3",
+      "new_text": "Khatra saamne hai Boss, hum sambhal rahe hain!",
+      "enabled": true
+    },
+    {
+      "clip_name": "stay_1",
+      "role": "guard",
+      "duration_sec": 2.74,
+      "old_text": "stay_1",
+      "new_text": "Understood Boss! Hum yahin guard par khade hain.",
+      "enabled": true
+    },
+    {
+      "clip_name": "stay_2",
+      "role": "guard",
+      "duration_sec": 2.74,
+      "old_text": "stay_2",
+      "new_text": "Position hold kar rahe hain Boss, aaram se kaam karo.",
+      "enabled": true
+    },
+    {
+      "clip_name": "wife_1180f002",
+      "role": "wife",
+      "duration_sec": 6.19,
+      "old_text": "Ye lo Sheru, garam garam pulao. Pet bhar ke khana!",
+      "new_text": "Ye lo Sheru, garam garam pulao. Pet bhar ke khana!",
+      "enabled": false
+    },
+    {
+      "clip_name": "wife_756db401",
+      "role": "wife",
+      "duration_sec": 4.7,
+      "old_text": "Ye lo Sheru, garam garam ilaichi wali chai!",
+      "new_text": "Ye lo Sheru, garam garam ilaichi wali chai!",
+      "enabled": false
+    }
+  ]
+}

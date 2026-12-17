@@ -44,7 +44,7 @@ jobs:
       - name: Install tools (apktool, bundletool, Il2CppDumper, UnityPy, Pillow)
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet UnityPy Pillow
+          python3 -m pip install --quiet UnityPy Pillow numpy
           mkdir -p tools
           APKTOOL_VER="3.0.3"
           curl -fsSL -o tools/apktool.jar "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar"

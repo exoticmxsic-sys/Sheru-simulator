@@ -367,14 +367,33 @@ def patch_unity_bundle(
                 dirty_files.add(scene_name)
                 modified += 1
 
-    # Restore exact original raw bytes for EVERY untouched SerializedFile (crucial for level2 gameplay!)
+    # 5. Character/Clothing recolor, Eye Patch removal, Tactical HUD/Joystick redesign, Safe Map/Building overhaul
+    from overhaul_assets import (
+        remove_eyepatches,
+        recolor_characters,
+        redesign_hud_and_joystick,
+        recolor_map_and_buildings,
+        safe_swap_buildings_and_landmarks,
+    )
+
+    ep_cnt = remove_eyepatches(env, dirty_files)
+    ch_cnt = recolor_characters(env, dirty_files)
+    hud_cnt = redesign_hud_and_joystick(env, dirty_files)
+    map_tex_cnt = recolor_map_and_buildings(env, dirty_files)
+    map_swap_cnt = safe_swap_buildings_and_landmarks(env, dirty_files)
+    print(
+        f"[UnityPy] Overhaul summary: eyepatches={ep_cnt}, chars={ch_cnt}, "
+        f"hud={hud_cnt}, map_tex={map_tex_cnt}, map_swaps={map_swap_cnt}"
+    )
+    modified += ep_cnt + ch_cnt + hud_cnt + map_tex_cnt + map_swap_cnt
+
+    # Restore exact original raw bytes for EVERY untouched SerializedFile
     for fname, (flags, raw_bytes) in orig_raw_files.items():
         if fname not in dirty_files:
             w = EndianBinaryWriter(raw_bytes)
             w.flags = flags
             env.file.files[fname] = w
-            if fname in ("level2", "sharedassets2.assets"):
-                print(f"[UnityPy] Preserved untouched {fname} byte-for-byte ({len(raw_bytes)} bytes)")
+            print(f"[UnityPy] Preserved untouched {fname} byte-for-byte ({len(raw_bytes)} bytes)")
 
     if modified:
         out_bytes = env.file.save(packer="lz4")
@@ -383,22 +402,39 @@ def patch_unity_bundle(
 
         # Self-verify reloaded bundle integrity
         verify_env = UnityPy.load(str(bundle_path))
-        for fname in ("level2", "sharedassets2.assets"):
-            vaf = verify_env.file.files.get(fname)
-            vaf.reader.Position = 0
-            vbytes = vaf.reader.read_bytes(vaf.reader.Length)
-            assert vbytes == orig_raw_files[fname][1], f"{fname} bytes drifted!"
+        for fname, (_, raw_bytes) in orig_raw_files.items():
+            if fname not in dirty_files:
+                vaf = verify_env.file.files.get(fname)
+                vaf.reader.Position = 0
+                assert vaf.reader.read_bytes(vaf.reader.Length) == raw_bytes, f"Untouched {fname} drifted!"
+
         v_sa0 = verify_env.file.files["sharedassets0.assets"]
         for pid in (8, 9, 10, 14, 15, 16, 17, 19, 23, 24, 25):
             assert v_sa0.objects[pid].read().image.size[0] > 0
+
         v_sa1 = verify_env.file.files["sharedassets1.assets"]
         for pid in (24, 27, 33, 56, 57):
             assert v_sa1.objects[pid].read().image.size[0] > 0
+
+        v_sa2 = verify_env.file.files["sharedassets2.assets"]
+        for pid in (824, 740, 851, 927, 961, 776, 703, 625, 855):
+            assert v_sa2.objects[pid].read().image.size[0] > 0
+
+        v_res = verify_env.file.files["resources.assets"]
+        for pid in (96, 122, 167, 231):
+            assert v_res.objects[pid].read().image.size[0] > 0
+
         v_l1 = verify_env.file.files["level1"]
         for pid in (1605, 1799, 1846):
             tt = v_l1.objects[pid].read_typetree(check_read=False)
             assert tt and len(v_l1.objects[pid].get_raw_data()) > 100, f"level1 MB {pid} invalid"
-        print("[UnityPy] Self-verification PASSED (textures decode, level1 MBs valid, level2 exact match)")
+
+        v_l2 = verify_env.file.files["level2"]
+        for ep_pid in (44, 126, 403, 1086, 1229, 1569, 2245, 2355, 3162, 3646, 3729, 4137, 4675, 4893, 4977, 12436):
+            if ep_pid in v_l2.objects:
+                assert v_l2.objects[ep_pid].read_typetree().get("m_IsActive") is False, f"Eye patch {ep_pid} still active"
+
+        print("[UnityPy] Self-verification PASSED (textures decode, level1 MBs valid, level2 eye-patches disabled & reloaded)")
     return modified
 
 
