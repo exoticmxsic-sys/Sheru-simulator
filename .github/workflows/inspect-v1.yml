@@ -29,13 +29,13 @@ jobs:
           cp v1_apktool/res/values/strings.xml inspect_v1_out/strings.xml || true
           cp v1_apktool/res/xml/splits0.xml inspect_v1_out/splits0.xml || true
           python3 -c '
-import zipfile, pathlib
-with zipfile.ZipFile("v1_in/base.apk") as z:
-    for n in sorted(z.namelist()):
-        if n.endswith(".dex"):
-            d = z.read(n)
-            print(n, len(d), "pairip_hits=", d.count(b"pairip"), "unity_hits=", d.count(b"UnityPlayer"))
-' | tee inspect_v1_out/dex_scan.txt
+            import zipfile
+            with zipfile.ZipFile("v1_in/base.apk") as z:
+                for n in sorted(z.namelist()):
+                    if n.endswith(".dex"):
+                        d = z.read(n)
+                        print(n, len(d), "pairip_hits=", d.count(b"pairip"), "unity_hits=", d.count(b"UnityPlayer"))
+          ' | tee inspect_v1_out/dex_scan.txt
 
           unzip -p v1_in/base.apk "assets/bin/Data/Managed/Metadata/global-metadata.dat" > v1_data/global-metadata.dat
           unzip -p v1_in/split_UnityTextureCompressionsAssetPack.config.astc.apk "assets/bin/Data/data.unity3d" > v1_data/data.unity3d
