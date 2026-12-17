@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Repackage a proto-format APK (from `aapt2 convert --output-format proto`) into a bundletool module zip."""
+"""Repackage a proto-format APK into a bundletool module ZIP with uncompressed Unity data and native libs."""
 
 import argparse
 import re
 import zipfile
 from pathlib import Path
 
-SIG_PREFIXES = ("META-INF/",)
 SIG_FILES = {"stamp-cert-sha256"}
 
 
@@ -32,6 +31,10 @@ def map_entry_path(name: str) -> str:
     return f"root/{name}"
 
 
+def should_store_uncompressed(name: str) -> bool:
+    return name.startswith("assets/bin/Data/") or name.endswith(".so")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--proto-apk", required=True)
@@ -51,7 +54,10 @@ def main() -> None:
                 continue
             target = map_entry_path(info.filename)
             data = zin.read(info.filename)
-            zout.writestr(target, data)
+            ctype = zipfile.ZIP_STORED if should_store_uncompressed(info.filename) else zipfile.ZIP_DEFLATED
+            zinfo = zipfile.ZipInfo(target)
+            zinfo.compress_type = ctype
+            zout.writestr(zinfo, data, compress_type=ctype)
             count += 1
     print(f"[package_aab] Wrote {count} entries to {out_path}")
 

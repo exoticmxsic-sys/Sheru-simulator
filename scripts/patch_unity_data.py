@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Patch Unity data.unity3d (PlayerSettings, UI strings, legacy logo textures) and IL2CPP global-metadata.dat."""
+"""Patch Unity data.unity3d (selective save preserving level2 raw) and IL2CPP global-metadata.dat."""
 
 import argparse
 import json
 import re
 import struct
 from pathlib import Path
+from PIL import Image, ImageDraw, ImageEnhance
 
 
 def patch_global_metadata(meta_path: Path, cfg: dict) -> int:
-    """Safely patch IL2CPP global-metadata.dat string literals in-place without shifting offsets."""
     data = bytearray(meta_path.read_bytes())
     magic, _, lit_off, lit_size, data_off, _ = struct.unpack_from("<6I", data, 0)
     if magic != 0xFAB11BAF:
@@ -28,7 +28,6 @@ def patch_global_metadata(meta_path: Path, cfg: dict) -> int:
         "https://play.google.com/store/apps/developer?id=PrimElite+Game": site_url,
         "https://primelitegamesofficial.blogspot.com/2023/03/primelite-game-operates-website-and.html": privacy_url,
         "https://www.assetstore.unity3d.com/#/content/7676": site_url,
-        # Neutralize legacy hardcoded 32-char hex SDK/ad-unit IDs if present in metadata
         "0d58e99045904672b3ef34b8797d23cb": cfg["solarengine"]["app_key"],
         "53546641df1347bc8aa315278a603586": cfg["solarengine"]["app_key"],
         "548716b2534a45369ab0c9323fc8b4a8": cfg["solarengine"]["app_key"],
@@ -78,41 +77,261 @@ def patch_unity_aligned_string(raw: bytes, old_str: str, new_str: str) -> tuple[
     return raw, False
 
 
-def replace_texture(obj, logo_img) -> bool:
-    from PIL import Image
-
-    data = obj.read()
-    w, h = int(getattr(data, "m_Width", 0)), int(getattr(data, "m_Height", 0))
-    if w <= 0 or h <= 0:
-        return False
-    resized = logo_img.convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
-    data.image = resized
-    data.save()
-    print(f"[UnityPy] Replaced Texture2D {data.m_Name!r} (path_id={obj.path_id}, {w}x{h})")
-    return True
+def make_loading_bg_with_scrim(src_img: Image.Image, w: int, h: int) -> Image.Image:
+    base = src_img.convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
+    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    start_y = int(h * 0.72)
+    for y in range(start_y, h):
+        alpha = int(175 * ((y - start_y) / max(1, h - start_y)))
+        draw.line([(0, y), (w, y)], fill=(8, 10, 16, alpha))
+    return Image.alpha_composite(base, overlay)
 
 
-def patch_unity_bundle(bundle_path: Path, cfg: dict, icon_path: Path | None) -> int:
+def make_bar_track(w: int, h: int) -> Image.Image:
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    r = max(2, h // 2)
+    draw.rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=(14, 17, 26, 235), outline=(212, 165, 58, 220), width=max(1, h // 6))
+    return img
+
+
+def make_bar_fill(w: int, h: int) -> Image.Image:
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    for x in range(w):
+        t = x / max(1, w - 1)
+        # Gold -> bright amber -> warm orange metallic gradient
+        r = int(255 - 20 * t)
+        g = int(224 - 75 * t)
+        b = int(95 - 70 * t)
+        draw.line([(x, 0), (x, h - 1)], fill=(r, g, b, 255))
+    # Subtle top highlight strip
+    hi_h = max(1, h // 3)
+    draw.rectangle([0, 0, w - 1, hi_h - 1], fill=(255, 250, 210, 90))
+    mask = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w - 1, h - 1], radius=max(2, h // 2), fill=255)
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    out.paste(img, (0, 0), mask)
+    return out
+
+
+def recolor_alpha_mask(orig: Image.Image, top_rgb: tuple[int, int, int], bot_rgb: tuple[int, int, int]) -> Image.Image:
+    rgba = orig.convert("RGBA")
+    w, h = rgba.size
+    _, _, _, a = rgba.split()
+    grad = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(grad)
+    for y in range(h):
+        t = y / max(1, h - 1)
+        c = (
+            int(top_rgb[0] + (bot_rgb[0] - top_rgb[0]) * t),
+            int(top_rgb[1] + (bot_rgb[1] - top_rgb[1]) * t),
+            int(top_rgb[2] + (bot_rgb[2] - top_rgb[2]) * t),
+            255,
+        )
+        draw.line([(0, y), (w - 1, y)], fill=c)
+    grad.putalpha(a)
+    return grad
+
+
+def upgrade_atlas01(orig: Image.Image) -> Image.Image:
+    img = orig.convert("RGBA")
+    # 1. Remove old unrelated driving-game Miami logo
+    box_old_logo = img.crop((1540, 660, 2020, 960)).getbbox()
+    if box_old_logo:
+        x0, y0, x1, y1 = box_old_logo
+        img.paste((0, 0, 0, 0), (1540 + x0, 660 + y0, 1540 + x1, 660 + y1))
+
+    # 2. Upgrade diamond button frame (from dull navy to obsidian & brushed gold bevel)
+    box_diamond = img.crop((390, 290, 620, 520)).getbbox()
+    if box_diamond:
+        dx0, dy0, dx1, dy1 = (
+            390 + box_diamond[0],
+            290 + box_diamond[1],
+            390 + box_diamond[2],
+            290 + box_diamond[3],
+        )
+        dw, dh = dx1 - dx0, dy1 - dy0
+        cx, cy = dx0 + dw // 2, dy0 + dh // 2
+        pad = 4
+        outer = [(cx, dy0 + pad), (dx1 - pad, cy), (cx, dy1 - pad), (dx0 + pad, cy)]
+        inner_pad = max(8, int(min(dw, dh) * 0.08))
+        inner = [
+            (cx, dy0 + inner_pad),
+            (dx1 - inner_pad, cy),
+            (cx, dy1 - inner_pad),
+            (dx0 + inner_pad, cy),
+        ]
+        img.paste((0, 0, 0, 0), (dx0, dy0, dx1, dy1))
+        draw = ImageDraw.Draw(img)
+        draw.polygon(outer, fill=(218, 165, 48, 255), outline=(255, 224, 120, 255))
+        draw.polygon(inner, fill=(16, 20, 30, 245), outline=(140, 102, 24, 255))
+
+    # 3. Upgrade collapse pill button (top right around 1490..1665, 195..310)
+    box_pill = img.crop((1490, 195, 1665, 310)).getbbox()
+    if box_pill:
+        px0, py0, px1, py1 = (
+            1490 + box_pill[0],
+            195 + box_pill[1],
+            1490 + box_pill[2],
+            195 + box_pill[3],
+        )
+        # Preserve arrow silhouette while upgrading background to dark obsidian + gold border
+        patch = img.crop((px0, py0, px1, py1))
+        pw, ph = patch.size
+        new_pill = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+        d = ImageDraw.Draw(new_pill)
+        d.rounded_rectangle([1, 1, pw - 2, ph - 2], radius=14, fill=(16, 20, 30, 240), outline=(218, 165, 48, 245), width=3)
+        # Draw crisp gold chevrons "<<" in center
+        mid_y = ph // 2
+        cx = pw // 2
+        for off in (-12, 8):
+            pts = [(cx + off + 10, mid_y - 14), (cx + off - 6, mid_y), (cx + off + 10, mid_y + 14)]
+            d.line(pts, fill=(255, 210, 85, 255), width=5)
+        img.paste(new_pill, (px0, py0), new_pill)
+
+    return img
+
+
+def upgrade_atlas02(orig: Image.Image) -> Image.Image:
+    img = orig.convert("RGBA")
+    for region in ((0, 0, 360, 220), (510, 230, 1024, 410)):
+        box = img.crop(region).getbbox()
+        if box:
+            x0, y0, x1, y1 = region[0] + box[0], region[1] + box[1], region[0] + box[2], region[1] + box[3]
+            img.paste((0, 0, 0, 0), (x0, y0, x1, y1))
+    return img
+
+
+def save_tex(obj, new_img: Image.Image) -> None:
+    d = obj.read()
+    w, h = int(d.m_Width), int(d.m_Height)
+    if new_img.size != (w, h):
+        new_img = new_img.resize((w, h), Image.Resampling.LANCZOS)
+    d.image = new_img.convert("RGBA")
+    d.save()
+
+
+def patch_unity_bundle(
+    bundle_path: Path,
+    cfg: dict,
+    icon_path: Path,
+    loading_bg_path: Path,
+    menu_bg_path: Path,
+) -> int:
     import UnityPy
-    from PIL import Image
+    from UnityPy.streams import EndianBinaryWriter
 
     env = UnityPy.load(str(bundle_path))
-    modified = 0
     app_name = cfg["app_name"]
     company_name = cfg["company_name"]
     new_pkg = cfg["package_name"]
 
-    logo_img = Image.open(icon_path).convert("RGBA") if (icon_path and icon_path.exists()) else None
+    icon_img = Image.open(icon_path).convert("RGBA")
+    load_bg_img = Image.open(loading_bg_path).convert("RGBA") if loading_bg_path.exists() else icon_img
+    menu_bg_img = Image.open(menu_bg_path).convert("RGBA") if menu_bg_path.exists() else icon_img
 
+    # Snapshot original raw bytes of every SerializedFile BEFORE touching anything,
+    # so untouched files (especially level2 & sharedassets2.assets) stay 100% byte-for-byte original.
+    orig_raw_files = {}
+    for fname, af in env.file.files.items():
+        if hasattr(af, "reader") and hasattr(af, "objects"):
+            af.reader.Position = 0
+            orig_raw_files[fname] = (af.flags, af.reader.read_bytes(af.reader.Length))
+
+    dirty_files: set[str] = set()
+    modified = 0
+
+    # 1. globalgamemanagers -> PlayerSettings
+    ggm = env.file.files.get("globalgamemanagers")
+    if ggm and hasattr(ggm, "objects"):
+        for obj in ggm.objects.values():
+            if obj.type.name == "PlayerSettings":
+                tree = obj.read_typetree()
+                tree["companyName"] = company_name
+                tree["productName"] = app_name
+                app_ids = tree.get("applicationIdentifier")
+                if isinstance(app_ids, dict) and new_pkg:
+                    app_ids["Android"] = new_pkg
+                obj.save_typetree(tree)
+                dirty_files.add("globalgamemanagers")
+                modified += 1
+                print(f"[UnityPy] Updated PlayerSettings -> {company_name!r} / {app_name!r}")
+
+    # 2. sharedassets0.assets -> Loading screen bg, bars, logo, Atlases
+    sa0 = env.file.files.get("sharedassets0.assets")
+    if sa0 and hasattr(sa0, "objects"):
+        for pid, obj in sa0.objects.items():
+            if obj.type.name != "Texture2D":
+                continue
+            d = obj.read()
+            w, h = int(d.m_Width), int(d.m_Height)
+            if pid in (14, 15, 9, 8):
+                save_tex(obj, make_loading_bg_with_scrim(load_bg_img, w, h))
+                dirty_files.add("sharedassets0.assets"); modified += 1
+                print(f"[UnityPy] Replaced sharedassets0 Texture2D pid={pid} ({d.m_Name!r}, {w}x{h}) with GTA loading art")
+            elif pid == 25:
+                save_tex(obj, icon_img)
+                dirty_files.add("sharedassets0.assets"); modified += 1
+            elif pid in (16, 17):
+                save_tex(obj, make_bar_track(w, h))
+                dirty_files.add("sharedassets0.assets"); modified += 1
+                print(f"[UnityPy] Upgraded loading track pid={pid} ({w}x{h})")
+            elif pid == 23:
+                save_tex(obj, make_bar_fill(w, h))
+                dirty_files.add("sharedassets0.assets"); modified += 1
+                print(f"[UnityPy] Upgraded loading yellow bar pid={pid} ({w}x{h})")
+            elif pid == 24:
+                save_tex(obj, recolor_alpha_mask(d.image, (255, 224, 110), (235, 145, 20)))
+                dirty_files.add("sharedassets0.assets"); modified += 1
+                print(f"[UnityPy] Upgraded LOADING_ gold graphic pid={pid} ({w}x{h})")
+            elif pid == 19:
+                save_tex(obj, upgrade_atlas01(d.image))
+                dirty_files.add("sharedassets0.assets"); modified += 1
+                print("[UnityPy] Upgraded Atlas-01 (diamond/pill buttons & scrubbed old logo)")
+            elif pid == 10:
+                save_tex(obj, upgrade_atlas02(d.image))
+                dirty_files.add("sharedassets0.assets"); modified += 1
+                print("[UnityPy] Cleaned Atlas-02 old title banners")
+
+    # 3. sharedassets1.assets -> MainMenu mansion bg, loading green bar, WhatsNewIcon
+    sa1 = env.file.files.get("sharedassets1.assets")
+    if sa1 and hasattr(sa1, "objects"):
+        for pid, obj in sa1.objects.items():
+            if obj.type.name != "Texture2D":
+                continue
+            d = obj.read()
+            w, h = int(d.m_Width), int(d.m_Height)
+            if pid in (56, 33, 27):
+                save_tex(obj, menu_bg_img)
+                dirty_files.add("sharedassets1.assets"); modified += 1
+                print(f"[UnityPy] Replaced sharedassets1 Texture2D pid={pid} ({d.m_Name!r}, {w}x{h}) with SHERU X mansion art")
+            elif pid == 24:
+                save_tex(obj, make_bar_fill(w, h))
+                dirty_files.add("sharedassets1.assets"); modified += 1
+                print(f"[UnityPy] Upgraded loading green bar pid={pid} ({w}x{h}) to metallic gold-amber")
+            elif pid == 57:
+                save_tex(obj, recolor_alpha_mask(d.image, (255, 225, 105), (240, 155, 25)))
+                dirty_files.add("sharedassets1.assets"); modified += 1
+                print(f"[UnityPy] Upgraded WhatsNewIcon pid={pid} to gold star")
+
+    # 4. level0 & level1 MonoBehaviours (AdsManager AdMob IDs, TIPs, Update 1.0 notes, Sheru Bhai text)
     string_pairs = [
+        ("TIP: Land two punches to unleash a powerful ground smash and knock nearby gorillas away!",
+         "SHERU X TIP: Chain two heavy punches for a shockwave smash against rivals!"),
+        ("Sheru Bhai's son is here! Call him, take him along or send him to school.",
+         "Sheru X's son is here! Call him, take him along or send him to school."),
+        ("Sheru Bhai's little son has arrived! Summon him, bring him along, or drop him off at school.",
+         "Sheru X's little son has arrived! Summon him, bring him along, or drop him off at school."),
+        ("Update 1.0.14", "Update 1.0"),
+        ("08 December 2026", "X LLC Official"),
         ("Sheru Bhai Game Life Simulator", app_name),
         ("Sheru Bhai Royal Bank", "SHERU X Royal Bank"),
-        ("Sheru Bhai", "SHERU"),
+        ("Sheru Bhai", "SHERU X"),
         ("PrimElite Game", company_name),
         ("PrimElite", company_name),
-        ("ca-app-pub-1444356712897671", "ca-app-pub-3940256099942544"),
     ]
-    # Also scrub any serialized old 32-hex / AdMob IDs found in MonoBehaviours
     hex_id_scrub = {
         "0d58e99045904672b3ef34b8797d23cb": cfg["solarengine"]["app_key"],
         "53546641df1347bc8aa315278a603586": cfg["solarengine"]["app_key"],
@@ -123,54 +342,48 @@ def patch_unity_bundle(bundle_path: Path, cfg: dict, icon_path: Path | None) -> 
         "fcd9651ded40425995dfa6aeb78f1f1c": cfg["solarengine"]["app_key"],
     }
 
-    for obj in env.objects:
-        tname = obj.type.name
-        if tname == "PlayerSettings":
-            tree = obj.read_typetree()
-            tree["companyName"] = company_name
-            tree["productName"] = app_name
-            app_ids = tree.get("applicationIdentifier")
-            if isinstance(app_ids, dict) and new_pkg:
-                app_ids["Android"] = new_pkg
-            obj.save_typetree(tree)
-            print(f"[UnityPy] PlayerSettings -> company={company_name!r}, product={app_name!r}")
-            modified += 1
-        elif tname == "Texture2D" and logo_img is not None:
-            try:
-                data = obj.read()
-                if getattr(data, "m_Name", "") == "logo" and obj.path_id in (25, 511):
-                    if replace_texture(obj, logo_img):
-                        modified += 1
-            except Exception as exc:
-                print(f"[UnityPy] Warning replacing texture path_id={obj.path_id}: {exc}")
-        elif tname in ("MonoBehaviour", "TextAsset"):
+    for scene_name in ("level0", "level1", "level3"):
+        sf = env.file.files.get(scene_name)
+        if not sf or not hasattr(sf, "objects"):
+            continue
+        for pid, obj in sf.objects.items():
+            if obj.type.name != "MonoBehaviour":
+                continue
             raw = obj.get_raw_data()
             changed_obj = False
             for old_s, new_s in string_pairs:
                 raw, did = patch_unity_aligned_string(raw, old_s, new_s)
                 if did:
-                    print(f"[UnityPy] Patched {tname} string {old_s!r} -> {new_s!r} (path_id={obj.path_id})")
+                    print(f"[UnityPy] [{scene_name}] Patched MB pid={pid}: {old_s[:32]!r} -> {new_s[:32]!r}")
                     changed_obj = True
             for old_id, new_id in hex_id_scrub.items():
                 raw, did = patch_unity_aligned_string(raw, old_id, new_id)
                 if did:
-                    print(f"[UnityPy] Scrubbed ID {old_id} in {tname} path_id={obj.path_id}")
                     changed_obj = True
-            # Replace any serialized ca-app-pub-1444356712897671/<digits> AdMob unit strings cleanly
             for m in re.finditer(rb"ca-app-pub-1444356712897671/\d{10}", raw):
                 old_unit = m.group(0).decode("ascii")
                 raw, did = patch_unity_aligned_string(raw, old_unit, cfg["admob"]["interstitial_id"])
                 if did:
-                    print(f"[UnityPy] Replaced AdMob unit {old_unit} in {tname} path_id={obj.path_id}")
+                    print(f"[UnityPy] [{scene_name}] Scrubbed AdMob unit {old_unit} in MB pid={pid}")
                     changed_obj = True
             if changed_obj:
                 obj.set_raw_data(raw)
+                dirty_files.add(scene_name)
                 modified += 1
 
+    # Restore exact original raw bytes for EVERY untouched SerializedFile (crucial for level2 gameplay!)
+    for fname, (flags, raw_bytes) in orig_raw_files.items():
+        if fname not in dirty_files:
+            w = EndianBinaryWriter(raw_bytes)
+            w.flags = flags
+            env.file.files[fname] = w
+            if fname in ("level2", "sharedassets2.assets"):
+                print(f"[UnityPy] Preserved untouched {fname} byte-for-byte ({len(raw_bytes)} bytes)")
+
     if modified:
-        out_bytes = env.file.save(packer="lz4")
+        out_bytes = env.file.save(packer="original")
         bundle_path.write_bytes(out_bytes)
-        print(f"[UnityPy] Saved {bundle_path} ({len(out_bytes)} bytes, {modified} object updates)")
+        print(f"[UnityPy] Saved {bundle_path} with original packer ({len(out_bytes)} bytes, dirty={sorted(dirty_files)})")
     return modified
 
 
@@ -179,6 +392,8 @@ def main() -> None:
     parser.add_argument("--decoded-dir", required=True)
     parser.add_argument("--config", default="config/sdk_config.json")
     parser.add_argument("--icon-path", default="assets_branding/app_icon_1024.jpg")
+    parser.add_argument("--loading-bg", default="assets_branding/loading_gta_bg.jpg")
+    parser.add_argument("--menu-bg", default="assets_branding/mainmenu_mansion_bg.jpg")
     parser.add_argument("--app-name", default="")
     parser.add_argument("--company-name", default="")
     parser.add_argument("--new-package", default="")
@@ -199,7 +414,13 @@ def main() -> None:
 
     bundle = decoded / "assets/bin/Data/data.unity3d"
     if bundle.exists():
-        patch_unity_bundle(bundle, cfg, Path(args.icon_path))
+        patch_unity_bundle(
+            bundle,
+            cfg,
+            Path(args.icon_path),
+            Path(args.loading_bg),
+            Path(args.menu_bg),
+        )
 
 
 if __name__ == "__main__":

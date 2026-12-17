@@ -116,13 +116,16 @@ jobs:
             --decoded-dir decoded \
             --config config/sdk_config.json \
             --icon-path assets_branding/app_icon_1024.jpg \
+            --loading-bg assets_branding/loading_gta_bg.jpg \
+            --menu-bg assets_branding/mainmenu_mansion_bg.jpg \
             --app-name "$APP_NAME" \
             --company-name "$COMPANY_NAME" \
             --new-package "$NEW_PKG"
 
           python3 scripts/apply_branding_icons.py \
             --decoded-dir decoded \
-            --icon-path assets_branding/app_icon_1024.jpg
+            --icon-path assets_branding/app_icon_1024.jpg \
+            --banner-path assets_branding/mainmenu_mansion_bg.jpg
 
           cp decoded/AndroidManifest.xml backup/AndroidManifest.patched.xml
           echo "=== Patched AndroidManifest.xml (head) ==="
@@ -135,7 +138,7 @@ jobs:
           java -Xmx4g -jar tools/apktool.jar b -o out/rebuilt-binary.apk decoded
           "$AAPT2_BIN" convert --output-format proto -o out/rebuilt-proto.apk out/rebuilt-binary.apk
           python3 scripts/package_aab.py --proto-apk out/rebuilt-proto.apk --out-module out/base.zip
-          java -Xmx4g -jar tools/bundletool.jar build-bundle --modules=out/base.zip --output=out/sheru-simulator-unsigned.aab
+          java -Xmx4g -jar tools/bundletool.jar build-bundle --modules=out/base.zip --config=config/BundleConfig.json --output=out/sheru-simulator-unsigned.aab
           java -jar tools/bundletool.jar validate --bundle=out/sheru-simulator-unsigned.aab
 
       - name: Sign .aab and generate verification universal .apk
