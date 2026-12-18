@@ -212,7 +212,7 @@ def main():
                 for k, v in getattr(se, "m_TexEnvs", []):
                     to = deref_pptr(getattr(v, "m_Texture", None))
                     td = read_safe(to) if to else None
-                    if td and td.type.name == "Texture2D" or (to and td):
+                    if to and to.type.name == "Texture2D" and td:
                         tname = getattr(td, "m_Name", "?")
                         afname = to.assets_file.name
                         texs.append(f"{k}:{tname}({afname}[{to.path_id}],{getattr(td,'m_Width',0)}x{getattr(td,'m_Height',0)})")
