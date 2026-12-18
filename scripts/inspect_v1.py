@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Inspect v1 level0/level1 UI strings, HomeBackground/Splash sprites, Bodyguard squad, CityMap, and sb=0 Mesh/Material templates."""
+"""Inspect v1 City Buildings meshes/materials/combined-mesh, Phone UI textures, Posters, Cast & NPC Talk triggers."""
 
 from pathlib import Path
-import re
 import struct
 import UnityPy
 
@@ -23,137 +22,130 @@ def deref_pptr(p):
         return None
 
 
+def get_comp_objs(go):
+    res = []
+    for cpptr in getattr(go, "m_Component", []):
+        p = getattr(cpptr, "component", cpptr)
+        cobj = deref_pptr(p)
+        if cobj:
+            res.append(cobj)
+    return res
+
+
 def main():
     out_dir = Path("inspect_v1_out")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    tex_dir = out_dir / "tex_check"
+    tex_dir.mkdir(parents=True, exist_ok=True)
     out = []
 
-    # 1. Inspect data.unity3d (level0 + sharedassets0 + globalgamemanagers)
-    env0 = UnityPy.load("v1_data/data.unity3d")
-    out.append("=== DATA.UNITY3D TEXTURES & SPRITES ===")
-    for fn in ("globalgamemanagers.assets", "sharedassets0.assets"):
-        af = env0.file.files.get(fn)
+    env = UnityPy.load("v1_data/datapack.unity3d")
+    sa1 = env.file.files.get("sharedassets1.assets")
+    l1 = env.file.files.get("level1")
+
+    # 1. Inspect Phone & Poster textures in sharedassets1.assets and resources.assets
+    out.append("=== PHONE & POSTER & SKYSCRAPER TEXTURES ===")
+    for fn in ("sharedassets1.assets", "resources.assets"):
+        af = env.file.files.get(fn)
         if not af:
             continue
         for pid, obj in af.objects.items():
-            if obj.type.name in ("Texture2D", "Sprite"):
-                d = read_safe(obj)
-                if d:
-                    nm = d.m_Name or ""
-                    if obj.type.name == "Texture2D":
-                        out.append(f"  {fn}[{pid}] Tex {d.m_Width}x{d.m_Height} fmt={d.m_TextureFormat} {nm!r}")
-                        if any(k in nm.lower() for k in ("splash", "homebackground", "loadingbackground", "city next", "homesheet")):
-                            try:
-                                d.image.save(out_dir / f"{fn}_{pid}_{nm.replace(' ', '_')}.png")
-                            except Exception:
-                                pass
-                    else:
-                        tp = getattr(getattr(d, "m_RD", None), "texture", None)
-                        td = read_safe(deref_pptr(tp)) if tp else None
-                        r = d.m_Rect
-                        out.append(f"  {fn}[{pid}] Sprite {nm!r} rect=({r.x:.0f},{r.y:.0f},{r.width:.0f}x{r.height:.0f}) -> {getattr(td, 'm_Name', '?')}({getattr(tp, 'path_id', 0)})")
-
-    # Scan level0 MonoBehaviours for printable UTF-8 UI strings
-    l0 = env0.file.files.get("level0")
-    out.append("\n=== LEVEL0 UI TEXT STRINGS (length >= 4) ===")
-    l0_strs = set()
-    for pid, obj in l0.objects.items():
-        if obj.type.name != "MonoBehaviour":
-            continue
-        raw = obj.get_raw_data()
-        # Unity aligned string: int32 len, bytes, pad4
-        pos = 28
-        while pos + 8 <= len(raw):
-            ln = struct.unpack_from("<I", raw, pos)[0]
-            if 3 <= ln <= 180 and pos + 4 + ln <= len(raw):
-                seg = raw[pos + 4 : pos + 4 + ln]
-                if all(32 <= b < 127 or b in (10, 13) for b in seg):
-                    s = seg.decode("ascii", errors="ignore")
-                    sl = s.lower()
-                    if any(k in sl for k in ("sheru", "skorax", "chhot", "sherni", "play", "guard", "auction", "neelami", "loading", "city", "bhai", "welcome", "version")):
-                        l0_strs.add(s)
-                    pos += 4 + ((ln + 3) & ~3)
-                    continue
-            pos += 4
-    for s in sorted(l0_strs)[:120]:
-        out.append("  " + repr(s))
-
-    # 2. Inspect datapack.unity3d (CityMap, Bodyguard template, level1 UI texts, sb=0 Mesh/Material)
-    env1 = UnityPy.load("v1_data/datapack.unity3d")
-    sa1 = env1.file.files.get("sharedassets1.assets")
-    out.append("\n=== DATAPACK KEY MAPS & HUD PREVIEWS ===")
-    for pid in (345, 753, 491, 432, 435, 511, 525, 568):
-        obj = sa1.objects.get(pid)
-        if obj and obj.type.name == "Texture2D":
+            if obj.type.name != "Texture2D":
+                continue
             d = read_safe(obj)
-            if d:
-                out.append(f"  sa1[{pid}] {d.m_Width}x{d.m_Height} fmt={d.m_TextureFormat} {d.m_Name!r}")
-                try:
-                    im = d.image
-                    if max(im.size) > 512:
-                        im.thumbnail((512, 512))
-                    im.save(out_dir / f"sa1_{pid}_{d.m_Name.replace(' ', '_')}.png")
-                except Exception:
-                    pass
+            if not d:
+                continue
+            nl = (d.m_Name or "").lower()
+            if any(k in nl for k in ("phone", "tile", "order", "bank", "building", "poster", "tv", "showroom", "facade", "glass", "neelami", "screen", "insta")):
+                out.append(f"  {fn}[{pid}] {d.m_Width}x{d.m_Height} fmt={d.m_TextureFormat} {d.m_Name!r}")
+                if any(k in nl for k in ("phone_ui", "hand phone", "building_town", "building town", "building_classic", "building classic", "atlas", "facade", "gunshop screen")):
+                    try:
+                        im = d.image
+                        if max(im.size) > 512:
+                            im.thumbnail((512, 512))
+                        safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in d.m_Name)[:40]
+                        im.save(tex_dir / f"{fn}_{pid}_{safe}.png")
+                    except Exception:
+                        pass
 
-    l1 = env1.file.files.get("level1")
+    # 2. Check City Buildings (go=1092) MeshFilters, Materials, Textures, StaticBatchInfo, Colliders
     gos = {pid: read_safe(o) for pid, o in l1.objects.items() if o.type.name == "GameObject"}
     tfs = {pid: read_safe(o) for pid, o in l1.objects.items() if o.type.name in ("Transform", "RectTransform")}
-
-    # Check Bodyguard / Sherni / Chhota Sheru / Terraced House / Police Station materials & meshes
-    out.append("\n=== LEVEL1 CHARACTERS & DYNAMIC MESH TEMPLATES ===")
-    for pid, obj in l1.objects.items():
-        if obj.type.name == "MeshRenderer":
-            mr = read_safe(obj)
-            if not mr:
-                continue
-            sb = getattr(mr, "m_StaticBatchInfo", None)
-            sc = getattr(sb, "subMeshCount", 0) if sb else 0
-            if sc != 0:
-                continue
-            gpid = getattr(getattr(mr, "m_GameObject", None), "path_id", 0)
-            gname = getattr(gos.get(gpid), "m_Name", "?")
-            if any(k in gname.lower() for k in ("big parts", "building", "tower", "airport", "police", "wall", "pillar", "ramp", "mansion", "garage", "house")):
-                mats = [getattr(read_safe(deref_pptr(mp)), "m_Name", "?") for mp in getattr(mr, "m_Materials", [])]
-                out.append(f"  dynMR go={gpid} {gname!r} mats={mats[:3]}")
-                if len(out) > 420:
-                    break
-
-    # Scan level1 MonoBehaviour text strings for Chhotu/Sherni/Bodyguard/Sheru/Neelami
-    out.append("\n=== LEVEL1 UI/MONOBEHAVIOUR DIALOGUE & NAME STRINGS ===")
-    l1_strs = set()
-    for pid, obj in l1.objects.items():
-        if obj.type.name != "MonoBehaviour":
-            continue
-        raw = obj.get_raw_data()
-        for m in re.finditer(rb"[\x20-\x7e]{4,180}", raw):
-            s = m.group().decode("ascii", errors="ignore")
-            sl = s.lower()
-            if any(k in sl for k in ("chhotu", "sherni", "sheru bhai", "skorax", "bodyguard", "gorilla", "neelami", "panda", "rival")):
-                l1_strs.add(s)
-    for s in sorted(l1_strs)[:180]:
-        out.append("  " + repr(s))
-
-    # Dump Bodyguard children (go=2752, 7344, 9627, 4240)
-    out.append("\n=== BODYGUARD OBJECTS IN LEVEL1 ===")
     go_to_tf = {getattr(getattr(tf, "m_GameObject", None), "path_id", 0): pid for pid, tf in tfs.items()}
-    def dump_tree(gpid, depth=0, max_d=3):
+
+    out.append("\n=== CITY BUILDINGS (go=1092) MESHES, MATERIALS & COLLIDERS ===")
+    t1092 = tfs.get(go_to_tf.get(1092, 0))
+    mat_tex_seen = set()
+    if t1092:
+        for chp in getattr(t1092, "m_Children", [])[:25]:
+            ctf = tfs.get(getattr(chp, "path_id", 0))
+            if not ctf:
+                continue
+            cgid = getattr(getattr(ctf, "m_GameObject", None), "path_id", 0)
+            cgo = gos.get(cgid)
+            p = ctf.m_LocalPosition
+            mf_mesh, sb_info, mats_s = None, None, []
+            for co in get_comp_objs(cgo):
+                if co.type.name == "MeshFilter":
+                    mf = read_safe(co)
+                    mp = getattr(mf, "m_Mesh", None) if mf else None
+                    mobj = deref_pptr(mp) if mp else None
+                    md = read_safe(mobj) if mobj else None
+                    mf_mesh = f"{getattr(md, 'm_Name', '?')}({getattr(mobj.assets_file, 'name', '?')}[{getattr(mobj, 'path_id', 0)}], sub={len(getattr(md, 'm_SubMeshes', []))})" if mobj else None
+                elif co.type.name == "MeshRenderer":
+                    mr = read_safe(co)
+                    sb = getattr(mr, "m_StaticBatchInfo", None) if mr else None
+                    if sb:
+                        sb_info = f"first={getattr(sb, 'firstSubMesh', '?')} cnt={getattr(sb, 'subMeshCount', '?')}"
+                    for mp in getattr(mr, "m_Materials", []):
+                        mobj = deref_pptr(mp)
+                        md = read_safe(mobj) if mobj else None
+                        mn = getattr(md, "m_Name", "?") if md else "?"
+                        mats_s.append(mn)
+                        if md and mn not in mat_tex_seen:
+                            mat_tex_seen.add(mn)
+                            se = getattr(md, "m_SavedProperties", None)
+                            texs = []
+                            if se:
+                                for k, v in getattr(se, "m_TexEnvs", []):
+                                    tp = getattr(v, "m_Texture", None)
+                                    to = deref_pptr(tp) if tp else None
+                                    td = read_safe(to) if to else None
+                                    if td:
+                                        texs.append(f"{k}:{td.m_Name}({to.assets_file.name}[{to.path_id}])")
+                            out.append(f"  [MAT] {mn!r} shader={getattr(read_safe(deref_pptr(getattr(md, 'm_Shader', None))), 'm_ParsedForm', None) and 'ok'} texs={texs[:4]}")
+            # Also check Collider child bounds
+            col_s = ""
+            for cch in getattr(ctf, "m_Children", []):
+                col_tf = tfs.get(getattr(cch, "path_id", 0))
+                col_go = gos.get(getattr(getattr(col_tf, "m_GameObject", None), "path_id", 0)) if col_tf else None
+                if col_go:
+                    col_comps = [c.type.name for c in get_comp_objs(col_go)]
+                    col_s = f"{col_go.m_Name!r}{col_comps}"
+            out.append(f"  BLD go={cgid} {cgo.m_Name!r} pos=({p.x:.1f},{p.y:.1f},{p.z:.1f}) mesh={mf_mesh} sb=({sb_info}) mats={mats_s} col={col_s}")
+
+    # 3. Inspect Casts (Boli Cast, Car Cast, Jet Cast, Crowd, NPC Talk, Sherni, Chhota Sheru, Friends)
+    out.append("\n=== CAST / NPC / FRIEND HIERARCHY ===")
+    def dump_tree(gpid, depth=0, max_d=4):
         if depth > max_d or gpid not in gos:
             return
         go = gos[gpid]
-        out.append("  " * depth + f"- {go.m_Name!r}(go={gpid}, act={go.m_IsActive})")
+        comps = [c.type.name for c in get_comp_objs(go)]
         tpid = go_to_tf.get(gpid)
-        if tpid:
-            for ch in getattr(tfs[tpid], "m_Children", [])[:15]:
+        tf = tfs.get(tpid) if tpid else None
+        p = getattr(tf, "m_LocalPosition", None)
+        ps = f"({p.x:.1f},{p.y:.1f},{p.z:.1f})" if p else ""
+        out.append("  " * depth + f"- {go.m_Name!r}(go={gpid}, act={go.m_IsActive}) {ps} {comps}")
+        if tf:
+            for ch in getattr(tf, "m_Children", [])[:20]:
                 ctf = tfs.get(getattr(ch, "path_id", 0))
                 if ctf:
-                    cgid = getattr(getattr(ctf, "m_GameObject", None), "path_id", 0)
-                    dump_tree(cgid, depth + 1, max_d)
-    for root_id in (2752, 4240, 7344, 9627, 7288):
+                    dump_tree(getattr(getattr(ctf, "m_GameObject", None), "path_id", 0), depth + 1, max_d)
+
+    for root_id in (2293, 10580, 8569, 471, 4008, 12451, 12306, 185):
         dump_tree(root_id, 0, 3)
 
-    (out_dir / "v1_details.txt").write_text("\n".join(out), encoding="utf-8")
-    print(f"Wrote v1_details.txt ({len(out)} lines)")
+    (out_dir / "v1_map_phone_inspect.txt").write_text("\n".join(out), encoding="utf-8")
+    print(f"Wrote v1_map_phone_inspect.txt ({len(out)} lines)")
 
 
 if __name__ == "__main__":
