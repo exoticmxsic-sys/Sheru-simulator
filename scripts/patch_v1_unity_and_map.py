@@ -593,13 +593,12 @@ def _shuffle_combined_meshes_and_colliders(env, l1, gos, go_to_tf, dirty: set[st
         swapped += 2
         print(f"  [Swap] {name_a!r} ({va}v) <-> {name_b!r} ({vb}v)")
 
-    # Write mutated level1.resS back into UnityPy bundle container safely
+    # Write mutated level1.resS back into UnityPy bundle container safely (preserving entry flags!)
     new_res_bytes = bytes(res_buf)
-    try:
-        from UnityPy.streams import EndianBinaryReader
-        env.file.files["level1.resS"] = EndianBinaryReader(new_res_bytes, endian=getattr(sf, "endian", "<"))
-    except Exception:
-        sf.view = memoryview(new_res_bytes)
+    from UnityPy.streams import EndianBinaryReader
+    new_r = EndianBinaryReader(new_res_bytes, endian=getattr(sf, "endian", "<"))
+    new_r.flags = getattr(sf, "flags", 0)
+    env.file.files["level1.resS"] = new_r
     dirty.add("level1")
     return swapped, sample_check
 
