@@ -150,12 +150,13 @@ def main():
         matching_sb = [i for i, m in enumerate(mats) if m in bc_mats]
         if not matching_sb:
             continue
-        go = deref_pptr(getattr(mr, "m_GameObject", None))
-        gnm = getattr(go, "m_Name", f"?{pid}")
+        go_obj = deref_pptr(getattr(mr, "m_GameObject", None))
+        go = read_safe(go_obj) if go_obj else None
+        gnm = getattr(go, "m_Name", f"?{pid}") if go else f"?{pid}"
         # Find sibling MeshFilter
         mf_obj = None
         if go:
-            for cpptr in getattr(go, "m_Component", []):
+            for cpptr in (getattr(go, "m_Component", None) or []):
                 cobj = deref_pptr(getattr(cpptr, "component", cpptr))
                 if cobj and cobj.type.name == "MeshFilter":
                     mf_obj = cobj
