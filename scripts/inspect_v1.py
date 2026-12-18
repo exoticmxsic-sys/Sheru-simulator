@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""Build 6 Probe v3 (focused):
-1. Pure UI/ hierarchy in level1 + MonoBehaviour m_GameObject + m_Script names for Chat/Talk/Bubble/Subtitle/HUD
-2. World/Sheru Bhai Mansion exact bounds + gate bounds + 0/90/180/270 deg checks at clear plots
-3. Export ALL remaining sa1/res textures that could contain SKORAX MOTORS or SHARAN or SALE
-4. Dump CarSpots / Convoy / Show SUV / Mansion gate children & script names
+"""Build 6 Probe v4 (exact targets):
+1. All UI/ & Chat/Talk/Dialogue/Bubble/Subtitle RectTransforms (excluding Garage Canvas & MobileScreensHolder clutter)
+2. Every MeshRenderer Material -> Texture2D & TMP_Text under World/Showroom and World/Petrol Pump + export unseen textures
+3. World/Sheru Bhai Mansion Gate & Garage doors + CarSpot / Spawn / HouseCarSpot MonoBehaviour script names + Road-distance check for New Garage/Showroom/Mansion gate
 """
 
 from __future__ import annotations
 
-import math
 import re
 import struct
 from pathlib import Path
@@ -25,7 +23,7 @@ def read_safe(obj):
 def main():
     out_dir = Path("inspect_v1_out")
     out_dir.mkdir(parents=True, exist_ok=True)
-    tex_dir = out_dir / "b6_tex3"
+    tex_dir = out_dir / "b6_tex4"
     tex_dir.mkdir(parents=True, exist_ok=True)
     out = []
 
@@ -52,30 +50,22 @@ def main():
             cur = tp.get(cur, 0)
         return "/".join(reversed(parts))
 
-    # MonoScript resolver across l1 externals (not needed if m_ClassName is cached or in raw)
-    def mb_go_and_script(mo):
-        raw = mo.get_raw_data()
-        # Standard MonoBehaviour layout: m_GameObject (fileID i4, pathID i8) -> offset 0..12
-        # m_Enabled u1+3pad -> 12..16; m_Script (fileID i4, pathID i8) -> 16..28
-        gpid = struct.unpack_from("<q", raw, 4)[0] if len(raw) >= 28 else 0
-        sfid, spid = struct.unpack_from("<iq", raw, 16) if len(raw) >= 28 else (0, 0)
-        return gpid, sfid, spid
-
-    # --- 1. Pure UI/ hierarchy in level1 (NO Convoy noise!) ---
-    out.append("=== LEVEL1 PURE UI/ & CHAT/TALK/SUBTITLE/DIALOGUE HIERARCHY ===")
+    # --- 1. UI/ & Talk/Chat/Bubble/Subtitle/HUD RectTransforms (filtered clean) ---
+    out.append("=== LEVEL1 UI/ HIERARCHY (excl. Garage & MobileScreensHolder) ===")
     ui_lines = []
     for gid, g in gos.items():
         if not g: continue
         p = path_of(gid)
         pl = p.lower()
-        if "convoy/" in pl:
+        if p.startswith("Garage Canvas") or "mobilescreensholder" in pl:
             continue
-        is_ui = (p == "UI" or p.startswith("UI/") or "canvas" in pl or "hud" in pl or any(k in pl for k in ("chat", "talk", "bubble", "subtit", "dialog", "caption", "convo", "speech", "story")))
-        if not is_ui:
-            continue
-        # Skip deep furniture/button leaves unless talk/chat/bubble/text/panel
-        depth = p.count("/")
-        if depth > 4 and not any(k in pl for k in ("chat", "talk", "bubble", "subtit", "dialog", "caption", "convo", "speech", "story", "text", "tmp", "label", "panel", "box", "name")):
+        is_hit = (
+            p == "UI"
+            or p.startswith("UI/")
+            or "neelami hud" in pl
+            or any(k in pl for k in ("chat", "talk", "bubble", "subtit", "dialog", "convo", "speech", "caption", "speaker", "caption", "message"))
+        )
+        if not is_hit:
             continue
         tfo = l1.objects.get(g2t.get(gid, 0))
         rt_s = ""
@@ -89,164 +79,129 @@ def main():
                 f"piv=({rt['m_Pivot']['x']:.2f},{rt['m_Pivot']['y']:.2f}) "
                 f"scl=({rt['m_LocalScale']['x']:.2f},{rt['m_LocalScale']['y']:.2f})"
             )
-        ui_lines.append((p, f"  go={gid} act={g.m_IsActive} '{p}' {rt_s}"))
-    ui_lines.sort(key=lambda x: x[0])
-    out.extend(x[1] for x in ui_lines[:450])
-
-    # Resolve Chat / Talk Sprite refs using binary MonoBehaviour header
-    out.append("\n=== RESOLVED OBJECTS USING CHAT / TALK SPRITES (2128, 2200, 2251, 1964) ===")
-    for spid, snm in [(1964, "Talk Badge"), (2128, "Chat"), (2200, "Talk Strip"), (2251, "Talk Strip Soft")]:
-        needle = struct.pack("<iq", 2, spid)  # try any fileID + spid
-        for pid, o in l1.objects.items():
-            if o.type.name != "MonoBehaviour": continue
-            raw = o.get_raw_data()
-            if struct.pack("<q", spid) in raw:
-                gpid, sfid, scpid = mb_go_and_script(o)
-                out.append(f"  Sprite[{spid}] '{snm}' used in MB[{pid}] go={gpid} path='{path_of(gpid)}' script=({sfid},{scpid}) len={len(raw)}")
-
-    # --- 2. Export ALL remaining textures in sa1 & res >= 256px (excluding tyres/vehicle thumbs/trees/ground) ---
-    out.append("\n=== RES TEXTURES (>=256px) + REMAINING SA1 SIGN/BUILDING/BRAND TEXTURES ===")
-    skip_kw = ("tyre", "trees_", "blood", "smoke", "trail", "water_tex", "hud_v3_tex", "livery_tex", "npc ", "phone_ui_tex", "dress up", "gun skin", "fire pods")
-    for lbl, sf in [("sa1", sa1), ("res", res)]:
-        for pid, o in sf.objects.items():
-            if o.type.name != "Texture2D": continue
-            d = read_safe(o)
-            if not d: continue
-            nm = d.m_Name or ""
-            nl = nm.lower()
-            if d.m_Width >= 256 or d.m_Height >= 256 or any(k in nl for k in ("motor", "skorax", "sharan", "sign", "poster", "board", "banner", "logo", "atlas", "showroom", "facade", "shop", "market", "store", "home")):
-                if lbl == "res":
-                    out.append(f"  res[{pid}] {d.m_Width}x{d.m_Height} '{nm}'")
-                if any(s in nl for s in skip_kw):
-                    continue
-                if any(k in nl for k in (
-                    "texture_", "atlas", "gt5_tex", "airport", "beach", "houses", "Facade".lower(),
-                    "showroom", "motor", "skorax", "sharan", "saran", "market", "store", "shop",
-                    "sign", "poster", "board", "banner", "billboard", "home", "bank", "clad", "wall", "interior", "police", "school", "stadium"
-                )):
-                    if not any(b in nl for b in ("normal", "rough", "metal", "smooth", "mask", "ao")):
-                        try:
-                            d.image.save(tex_dir / f"{lbl}_{pid}_{nm.replace('/', '_')}.png")
-                        except Exception:
-                            pass
-
-    # --- 3. World/Sheru Bhai Mansion exact bounds + Gate bounds + Clear Plots ---
-    ress = env.file.files.get("level1.resS")
-    ress.Position = 0
-    rb = ress.read_bytes(ress.Length)
-
-    m_cache = {}
-    mxs, mys, mzs, gxs, gzs = [], [], [], [], []
-    # Also find nearest submeshes/parts of World/Sheru Bhai Mansion
-    part_boxes = {}
-    for pid, o in l1.objects.items():
-        if o.type.name != "MeshRenderer": continue
-        mrt = o.read_typetree()
-        gpid = mrt.get("m_GameObject", {}).get("m_PathID", 0)
-        p = path_of(gpid)
-        if not p.startswith("World/Sheru Bhai Mansion"): continue
-        sb = mrt.get("m_StaticBatchInfo", {})
-        if sb.get("subMeshCount", 0) <= 0: continue
-        mpid = 0
-        for cp in gos[gpid].m_Component:
+        elif tfo:
+            tt = tfo.read_typetree()
+            lp = tt.get("m_LocalPosition", {})
+            rt_s = f"lp=({lp.get('x',0):.1f},{lp.get('y',0):.1f},{lp.get('z',0):.1f})"
+        # Check for TMP/Text/Image strings inside MBs
+        mb_txts = []
+        for cp in g.m_Component:
             co = l1.objects.get(cp.component.path_id)
-            if co and co.type.name == "MeshFilter":
-                mp = co.read_typetree().get("m_Mesh", {})
-                if mp.get("m_FileID") == 0: mpid = mp.get("m_PathID", 0)
-        if not mpid or mpid not in l1.objects: continue
-        if mpid not in m_cache:
-            mtt = l1.objects[mpid].read_typetree()
-            vc = mtt["m_VertexData"]["m_VertexCount"]
-            sd = mtt["m_StreamData"]
-            m_cache[mpid] = (sd["offset"], sd["size"] // vc, mtt["m_SubMeshes"])
-        off0, stride, subs = m_cache[mpid]
-        pxs, pys, pzs = [], [], []
-        for si in range(sb["firstSubMesh"], sb["firstSubMesh"] + sb["subMeshCount"]):
-            fv, cnt = subs[si]["firstVertex"], subs[si]["vertexCount"]
-            for vi in range(fv, fv + cnt, max(1, cnt // 20)):
-                vx, vy, vz = struct.unpack_from("<fff", rb, off0 + vi * stride)
-                mxs.append(vx); mys.append(vy); mzs.append(vz)
-                pxs.append(vx); pys.append(vy); pzs.append(vz)
-                if "gate" in p.lower() or "entrance" in p.lower() or "portico" in p.lower():
-                    gxs.append(vx); gzs.append(vz)
-        top_part = p.split("/")[2] if p.count("/") >= 2 else p
-        pb = part_boxes.setdefault(top_part, [1e9, -1e9, 1e9, -1e9])
-        if pxs:
-            pb[0] = min(pb[0], min(pxs)); pb[1] = max(pb[1], max(pxs))
-            pb[2] = min(pb[2], min(pzs)); pb[3] = max(pb[3], max(pzs))
+            if co and co.type.name == "MonoBehaviour":
+                try:
+                    tt = co.read_typetree()
+                    tval = tt.get("m_text") or tt.get("m_Text") or ""
+                    if tval:
+                        mb_txts.append(repr(tval[:60]))
+                except Exception:
+                    pass
+        ui_lines.append((p, f"  go={gid} act={g.m_IsActive} '{p}' {rt_s}" + (f" txt={mb_txts}" if mb_txts else "")))
+    ui_lines.sort(key=lambda x: x[0])
+    out.extend(x[1] for x in ui_lines)
 
-    out.append("\n=== WORLD/SHERU BHAI MANSION EXACT BOUNDS ===")
-    if mxs:
-        out.append(f"Total static bounds: X=[{min(mxs):.2f},{max(mxs):.2f}] (w={max(mxs)-min(mxs):.2f}) Y=[{min(mys):.2f},{max(mys):.2f}] Z=[{min(mzs):.2f},{max(mzs):.2f}] (d={max(mzs)-min(mzs):.2f})")
-        out.append(f"Relative to root (1062.80, 4.47, -12.78): dX=[{min(mxs)-1062.80:.2f},{max(mxs)-1062.80:.2f}] dZ=[{min(mzs)+12.78:.2f},{max(mzs)+12.78:.2f}]")
-        if gxs:
-            out.append(f"Gate/Entrance static bounds: X=[{min(gxs):.2f},{max(gxs):.2f}] Z=[{min(gzs):.2f},{max(gzs):.2f}]")
-        for nm, pb in sorted(part_boxes.items())[:30]:
-            if any(k in nm.lower() for k in ("gate", "wall", "floor", "compound", "fount", "villa", "mansion", "pool", "drive", "garag", "pillar", "arch", "sign")):
-                out.append(f"  part '{nm}': X=[{pb[0]:.1f},{pb[1]:.1f}] Z=[{pb[2]:.1f},{pb[3]:.1f}]")
+    # Also find ANY RectTransform with amin/amax near top-right (amin_x>=0.75 & amin_y>=0.65) or apos_x>400 & apos_y>200 across whole scene
+    out.append("\n=== TOP-RIGHT OR BUBBLE/CHAT TEXTS ACROSS ENTIRE LEVEL1 ===")
+    for pid, o in l1.objects.items():
+        if o.type.name != "MonoBehaviour": continue
+        try:
+            tt = o.read_typetree()
+        except Exception:
+            continue
+        tval = tt.get("m_text") or tt.get("m_Text") or ""
+        gpid = tt.get("m_GameObject", {}).get("m_PathID", 0)
+        p = path_of(gpid)
+        if tval and any(k in tval.lower() for k in ("skorax", "sharan", "sheru", "sahaj", "sherni", "tap", "talk", "raz", "hammu", "motors", "sale")):
+            out.append(f"  TEXT[{pid}] go={gpid} '{p}' text={tval!r}")
 
-    # Collect road_pts
-    road_pts = []
-    for mpid in (12, 26, 23):
-        tt = l1.objects[mpid].read_typetree()
-        stride = tt["m_StreamData"]["size"] // tt["m_VertexData"]["m_VertexCount"]
-        off0, subs = tt["m_StreamData"]["offset"], tt["m_SubMeshes"]
-        for pid, o in l1.objects.items():
-            if o.type.name != "MeshRenderer": continue
-            mrt = o.read_typetree()
-            gpid = mrt.get("m_GameObject", {}).get("m_PathID", 0)
-            go = gos.get(gpid)
-            if not go or not any(k in go.m_Name for k in ("Road", "XING", "R1 ", "DRB_", "Median", "E1 ", "E2 ")):
-                continue
-            m_ok = any(l1.objects.get(cp.component.path_id).type.name == "MeshFilter" and l1.objects.get(cp.component.path_id).read_typetree().get("m_Mesh", {}).get("m_PathID") == mpid for cp in go.m_Component if l1.objects.get(cp.component.path_id))
-            if not m_ok: continue
-            sb = mrt.get("m_StaticBatchInfo", {})
-            for si in range(sb.get("firstSubMesh", 0), sb.get("firstSubMesh", 0) + sb.get("subMeshCount", 0)):
-                fv, cnt = subs[si]["firstVertex"], subs[si]["vertexCount"]
-                for vi in range(fv, fv + cnt, max(1, cnt // 30)):
-                    vx, vy, vz = struct.unpack_from("<fff", rb, off0 + vi * stride)
-                    road_pts.append((vx, vz))
-
-    out.append("\n=== EXACT MANSION PLOT + ROAD ALIGNMENT CHECKS ===")
-    if mxs:
-        dx0, dx1 = min(mxs) - 1062.80, max(mxs) - 1062.80
-        dz0, dz1 = min(mzs) - (-12.78), max(mzs) - (-12.78)
-        # Test plots across 0, 90, 180, 270 deg rotations about Mansion root
-        for tx, ty, tz in [(400, 11.25, -120), (360, 11.25, -120), (440, 11.68, -240), (400, 11.25, -240), (400, 11.25, -80), (420, 11.25, -160), (400, 11.25, -200), (740, 6.45, 145)]:
-            for deg in (0, 90, 180, 270):
-                rad = math.radians(deg)
-                c, s = round(math.cos(rad)), round(math.sin(rad))
-                corners = [(x * c + z * s, -x * s + z * c) for x in (dx0, dx1) for z in (dz0, dz1)]
-                rx0, rx1 = tx + min(p[0] for p in corners) - 4, tx + max(p[0] for p in corners) + 4
-                rz0, rz1 = tz + min(p[1] for p in corners) - 4, tz + max(p[1] for p in corners) + 4
-                hits = sum(1 for rx, rz in road_pts if rx0 <= rx <= rx1 and rz0 <= rz <= rz1)
-                # Gate world position after rotation (orig gate at dx=0, dz=-41)
-                gx, gz = tx + (-41.0 * s), tz + (-41.0 * c)
-                # Min road distance from gate outside (-41.. -50)
-                gate_road_d = min(((rx - gx) ** 2 + (rz - gz) ** 2) ** 0.5 for rx, rz in road_pts if abs(rx - gx) < 200 and abs(rz - gz) < 200)
-                out.append(f"  Root=({tx},{ty},{tz}) rot={deg:3d} box=[{rx0:.0f}..{rx1:.0f}]x[{rz0:.0f}..{rz1:.0f}] roadHits={hits:3d} gate=({gx:.1f},{gz:.1f}) dGateToRoad={gate_road_d:.1f}")
-
-    # --- 4. List Showroom + Petrol Pump GameObjects/Materials ---
-    out.append("\n=== SHOWROOM / PETROL PUMP MATERIALS & CHILDREN ===")
+    # --- 2. World/Showroom & World/Petrol Pump ALL Materials + Textures + Signs ---
+    out.append("\n=== SHOWROOM & PETROL PUMP FULL HIERARCHY, MATERIALS & TEXTURES ===")
+    saved_tex = set()
     for gid, g in gos.items():
         if not g: continue
         p = path_of(gid)
-        if any(k in p.lower() for k in ("showroom", "petrol", "pump", "chhotu royal", "housecarspot", "homebike", "show suv")):
-            if p.count("/") <= 3:
-                mats = []
-                for cp in g.m_Component:
-                    co = l1.objects.get(cp.component.path_id)
-                    if co and co.type.name == "MeshRenderer":
-                        mrt = co.read_typetree()
-                        for mp in mrt.get("m_Materials", []):
-                            mobj = l1.objects.get(mp.get("m_PathID", 0))
-                            if mobj:
-                                md = read_safe(mobj)
-                                if md: mats.append(md.m_Name)
-                out.append(f"  go={gid} act={g.m_IsActive} '{p}' mats={mats}")
+        if not (p.startswith("World/Showroom") or p.startswith("World/Petrol Pump") or "showroom" in p.lower() or "petrol" in p.lower() or "billboard" in p.lower() or "poster" in p.lower() or "hoarding" in p.lower() or "sign" in p.lower()):
+            continue
+        if any(f in p for f in ("Furniture", "Chair", "Desk", "Plant", "Sofa", "Guest")):
+            continue
+        tex_refs = []
+        mat_names = []
+        for cp in g.m_Component:
+            co = l1.objects.get(cp.component.path_id)
+            if not co: continue
+            if co.type.name == "MeshRenderer":
+                mrt = co.read_typetree()
+                for mp in mrt.get("m_Materials", []):
+                    mfid, mpid = mp.get("m_FileID", 0), mp.get("m_PathID", 0)
+                    msf = sa1 if mfid == 2 else (res if mfid == 1 else l1)
+                    mo = msf.objects.get(mpid) if msf else None
+                    if not mo: continue
+                    try:
+                        mtt = mo.read_typetree()
+                        mat_names.append(f"{mfid}:{mpid}:{mtt.get('m_Name','')}")
+                        for tname, tinfo in mtt.get("m_SavedProperties", {}).get("m_TexEnvs", []):
+                            tpptr = tinfo.get("m_Texture", {})
+                            tfid, tpid = tpptr.get("m_FileID", 0), tpptr.get("m_PathID", 0)
+                            if tpid:
+                                tsf = sa1 if tfid == 2 else (res if tfid == 1 else l1)
+                                to = tsf.objects.get(tpid) if tsf else None
+                                td = read_safe(to) if to else None
+                                if td:
+                                    tex_refs.append(f"{tname}->f{tfid}[{tpid}]'{td.m_Name}'({td.m_Width}x{td.m_Height})")
+                                    if (tfid, tpid) not in saved_tex and td.m_Width >= 32 and td.m_Height >= 32:
+                                        saved_tex.add((tfid, tpid))
+                                        try:
+                                            td.image.save(tex_dir / f"f{tfid}_{tpid}_{td.m_Name.replace('/', '_')}.png")
+                                        except Exception:
+                                            pass
+                    except Exception:
+                        pass
+            elif co.type.name == "MonoBehaviour":
+                try:
+                    raw = co.get_raw_data()
+                    strs = [s.decode("ascii", "ignore") for s in re.findall(rb"[A-Za-z0-9_ .&%!/:-]{4,60}", raw)]
+                    if strs and any("skorax" in s.lower() or "motor" in s.lower() or "sharan" in s.lower() or "sale" in s.lower() for s in strs):
+                        out.append(f"  HIT_MB '{p}' strs={strs[:10]}")
+                except Exception:
+                    pass
+        tfo = l1.objects.get(g2t.get(gid, 0))
+        lp_s = ""
+        if tfo:
+            lp = tfo.read_typetree().get("m_LocalPosition", {})
+            lp_s = f"lp=({lp.get('x',0):.1f},{lp.get('y',0):.1f},{lp.get('z',0):.1f})"
+        out.append(f"  go={gid} act={g.m_IsActive} '{p}' {lp_s} mats={mat_names} texs={tex_refs}")
 
-    (out_dir / "b6_audit3.txt").write_text("\n".join(out), encoding="utf-8")
-    print(f"Wrote b6_audit3.txt ({len(out)} lines)")
+    # Also dump ALL sa1 Texture2Ds matching any small/medium sign/tex sizes not saved yet (<256 or weird names)
+    out.append("\n=== ALL REMAINING SA1 TEXTURE2DS (<256px & >=32px) ===")
+    for pid, o in sa1.objects.items():
+        if o.type.name == "Texture2D":
+            d = read_safe(o)
+            if d and ((d.m_Width < 256 and d.m_Height < 256 and d.m_Width >= 32 and d.m_Height >= 32) or "sign" in (d.m_Name or "").lower() or "way" in (d.m_Name or "").lower() or "banner" in (d.m_Name or "").lower()):
+                out.append(f"  sa1[{pid}] {d.m_Width}x{d.m_Height} '{d.m_Name}'")
+
+    # --- 3. Mansion Gates + Vehicles + Road pts check ---
+    out.append("\n=== MANSION GATES, CARS, SPOTS ===")
+    for gid in (17041, 18068, 2947, 8352, 12484, 1062, 5124, 9627, 14029):
+        g = gos.get(gid)
+        tfo = l1.objects.get(g2t.get(gid, 0))
+        lp_s = ""
+        if tfo:
+            tt = tfo.read_typetree()
+            lp = tt.get("m_LocalPosition", {})
+            lr = tt.get("m_LocalRotation", {})
+            lp_s = f"lp=({lp.get('x',0):.2f},{lp.get('y',0):.2f},{lp.get('z',0):.2f}) rot=({lr.get('x',0):.2f},{lr.get('y',0):.2f},{lr.get('z',0):.2f},{lr.get('w',1):.2f})"
+        out.append(f"  go={gid} act={getattr(g,'m_IsActive',None)} '{path_of(gid)}' {lp_s}")
+    # Also find all GOs under World/Sheru Bhai Mansion with depth <= 2 containing Gate, Garage, Door, Car, Spawn
+    for gid, g in gos.items():
+        if not g: continue
+        p = path_of(gid)
+        if p.startswith("World/Sheru Bhai Mansion/") and p.count("/") == 2:
+            if any(k in p.lower() for k in ("gate", "wall", "fence", "drive", "garag", "park", "door_01", "lion", "pillar")):
+                tfo = l1.objects.get(g2t.get(gid, 0))
+                lp = tfo.read_typetree().get("m_LocalPosition", {}) if tfo else {}
+                out.append(f"  MansionChild go={gid} act={g.m_IsActive} '{p}' lp=({lp.get('x',0):.1f},{lp.get('y',0):.1f},{lp.get('z',0):.1f})")
+
+    (out_dir / "b6_audit4.txt").write_text("\n".join(out), encoding="utf-8")
+    print(f"Wrote b6_audit4.txt ({len(out)} lines), exported {len(saved_tex)} Showroom/Petrol/Sign textures")
 
 
 if __name__ == "__main__":
