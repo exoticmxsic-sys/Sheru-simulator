@@ -90,8 +90,11 @@ META_V39_REPLACEMENTS = {
     "{0} Bhai hi jeetega!": "{0} Squad jeetega!  ",
 }
 
-# Player & Default Pos right outside Mansion Sliding Gate (1062.8, 4.5, -53.8) facing North (+Z) into Mansion
-GATE_SPAWN_WORLD = (1062.8, 4.8, -60.5)
+# Build 5: Sheru Bhai Mansion relocated to North-West Park Estate (740.0, 6.45, 145.0)
+# Old Mansion = (1062.77, 4.47, -12.78) -> delta = (-322.77, +1.98, +157.78)
+MANSION_DELTA = (-322.77, 1.98, 157.78)
+# Player & Default Pos cleanly outside NEW Mansion Gate facing North (+Z) into Mansion
+GATE_SPAWN_WORLD = (740.03, 6.78, 97.28)
 
 
 def _read_safe(obj):
@@ -1023,7 +1026,151 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                                 q.append(cg)
             return cnt
 
-        # 6a. Disable OcclusionCulling on ALL 7 Cameras in level1 (prevents baked PVS popping!)
+        # Prepare writable level1.resS buffer + Mesh cache for synchronized vertex/AABB/collider relocation
+        ress_obj = env.file.files.get("level1.resS")
+        ress_flags = getattr(ress_obj, "flags", 0)
+        ress_endian = getattr(ress_obj, "endian", "<")
+        ress_obj.Position = 0
+        ress_buf = bytearray(ress_obj.read_bytes(ress_obj.Length))
+
+        mesh_cache: dict[int, dict] = {}
+        for mpid in (14, 10, 29, 21, 30, 25):
+            mo = l1.objects.get(mpid)
+            if mo and mo.type.name == "Mesh":
+                mtt = mo.read_typetree()
+                vc = mtt.get("m_VertexData", {}).get("m_VertexCount", 0)
+                sd = mtt.get("m_StreamData", {})
+                sz = sd.get("size", 0)
+                stride = sz // vc if vc and sz else 0
+                if stride >= 12 and vc * stride == sz:
+                    mesh_cache[mpid] = {"obj": mo, "tt": mtt, "vc": vc, "off": sd["offset"], "stride": stride}
+
+        def _get_mr_mf(gid: int) -> tuple[int, int, int]:
+            """Return (mesh_pid, firstSubMesh, subMeshCount) for level1 embedded Mesh, else (0,0,0)."""
+            go = go_by_pid.get(gid)
+            if not go:
+                return (0, 0, 0)
+            gtt = go.read_typetree()
+            mpid, fs, sc = 0, 0, 0
+            for cp in gtt.get("m_Component", []):
+                co = l1.objects.get(cp.get("component", {}).get("m_PathID", 0))
+                if not co:
+                    continue
+                if co.type.name == "MeshFilter":
+                    mp = co.read_typetree().get("m_Mesh", {})
+                    if mp.get("m_FileID", 0) == 0:
+                        mpid = mp.get("m_PathID", 0)
+                elif co.type.name == "MeshRenderer":
+                    sb = co.read_typetree().get("m_StaticBatchInfo", {})
+                    fs, sc = sb.get("firstSubMesh", 0), sb.get("subMeshCount", 0)
+            return (mpid, fs, sc)
+
+        def _sub_vert_range_disjoint(mpid: int, fs: int, sc: int) -> tuple[int, int] | None:
+            mc = mesh_cache.get(mpid)
+            if not mc or sc <= 0:
+                return None
+            subs = mc["tt"].get("m_SubMeshes", [])
+            if fs + sc > len(subs):
+                return None
+            target_set: set[int] = set()
+            other_set: set[int] = set()
+            for idx, s in enumerate(subs):
+                rng = range(s["firstVertex"], s["firstVertex"] + s["vertexCount"])
+                if fs <= idx < fs + sc:
+                    target_set.update(rng)
+                else:
+                    other_set.update(rng)
+            if not target_set or (target_set & other_set):
+                return None
+            return (min(target_set), max(target_set) + 1)
+
+        def _sub_bounds(mpid: int, fs: int, sc: int) -> tuple[float, float, float] | None:
+            mc = mesh_cache.get(mpid)
+            if not mc or sc <= 0:
+                return None
+            subs = mc["tt"].get("m_SubMeshes", [])
+            off0, stride = mc["off"], mc["stride"]
+            xs, ys, zs = [], [], []
+            for si in range(fs, fs + sc):
+                fv, vc = subs[si]["firstVertex"], subs[si]["vertexCount"]
+                step = max(1, vc // 40)
+                for vi in range(fv, fv + vc, step):
+                    vx, vy, vz = struct.unpack_from("<fff", ress_buf, off0 + vi * stride)
+                    xs.append(vx); ys.append(vy); zs.append(vz)
+            if not xs:
+                return None
+            return ((min(xs) + max(xs)) * 0.5, min(ys), (min(zs) + max(zs)) * 0.5)
+
+        def _shift_verts_all(mpid: int, dx: float, dy: float, dz: float, sub_indices: range | None = None) -> int:
+            mc = mesh_cache.get(mpid)
+            if not mc:
+                return 0
+            off0, stride, vc = mc["off"], mc["stride"], mc["vc"]
+            subs = mc["tt"].get("m_SubMeshes", [])
+            if sub_indices is None:
+                v_indices = range(0, vc)
+                s_indices = range(0, len(subs))
+            else:
+                vset: set[int] = set()
+                for si in sub_indices:
+                    s = subs[si]
+                    vset.update(range(s["firstVertex"], s["firstVertex"] + s["vertexCount"]))
+                v_indices = sorted(vset)
+                s_indices = sub_indices
+            for vi in v_indices:
+                pos_off = off0 + vi * stride
+                vx, vy, vz = struct.unpack_from("<fff", ress_buf, pos_off)
+                struct.pack_into("<fff", ress_buf, pos_off, vx + dx, vy + dy, vz + dz)
+            for si in s_indices:
+                la = subs[si].get("localAABB", {})
+                c = la.get("m_Center")
+                if c:
+                    c["x"] += dx; c["y"] += dy; c["z"] += dz
+            return len(v_indices)
+
+        def _shift_verts_range(mpid: int, v_start: int, v_end: int, fs: int, sc: int, dx: float, dy: float, dz: float) -> None:
+            mc = mesh_cache[mpid]
+            off0, stride = mc["off"], mc["stride"]
+            subs = mc["tt"]["m_SubMeshes"]
+            for vi in range(v_start, v_end):
+                pos_off = off0 + vi * stride
+                vx, vy, vz = struct.unpack_from("<fff", ress_buf, pos_off)
+                struct.pack_into("<fff", ress_buf, pos_off, vx + dx, vy + dy, vz + dz)
+            for si in range(fs, fs + sc):
+                c = subs[si]["localAABB"]["m_Center"]
+                c["x"] += dx; c["y"] += dy; c["z"] += dz
+
+        def _recompute_mesh_aabb(mc: dict) -> None:
+            subs = mc["tt"].get("m_SubMeshes", [])
+            if not subs:
+                return
+            x0 = y0 = z0 = float("inf")
+            x1 = y1 = z1 = float("-inf")
+            for s in subs:
+                la = s.get("localAABB", {})
+                c, e = la.get("m_Center"), la.get("m_Extent")
+                if not c or not e:
+                    continue
+                x0 = min(x0, c["x"] - e["x"]); x1 = max(x1, c["x"] + e["x"])
+                y0 = min(y0, c["y"] - e["y"]); y1 = max(y1, c["y"] + e["y"])
+                z0 = min(z0, c["z"] - e["z"]); z1 = max(z1, c["z"] + e["z"])
+            if x0 < x1:
+                mc["tt"]["m_LocalAABB"] = {
+                    "m_Center": {"x": (x0 + x1) * 0.5, "y": (y0 + y1) * 0.5, "z": (z0 + z1) * 0.5},
+                    "m_Extent": {"x": (x1 - x0) * 0.5 + 2.0, "y": (y1 - y0) * 0.5 + 2.0, "z": (z1 - z0) * 0.5 + 2.0},
+                }
+
+        def _shift_transform(gid: int, dx: float, dy: float, dz: float) -> bool:
+            tfo = go_to_tf.get(gid)
+            if not tfo:
+                return False
+            tt = tfo.read_typetree()
+            lp = tt.get("m_LocalPosition", {"x": 0.0, "y": 0.0, "z": 0.0})
+            tt["m_LocalPosition"] = {"x": lp["x"] + dx, "y": lp["y"] + dy, "z": lp["z"] + dz}
+            tfo.save_typetree(tt)
+            return True
+
+        # 6a. Disable OcclusionCulling on ALL 7 Cameras in level1 (zero PVS popping!)
         cam_cnt = 0
         for pid, o in l1.objects.items():
             if o.type.name == "Camera":
@@ -1036,7 +1183,52 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                     pass
         print(f"[Cameras] Disabled m_OcclusionCulling=0 on {cam_cnt} Cameras")
 
-        # 6b. Spawn Player (14887) & Default Pos (15572) cleanly outside X Mansion Gate facing North (+Z)
+        # 6b. BUILD 5 MANSION RELOCATION: Move Sheru Bhai Mansion (17041) -> North-West Park Estate (740.0, 6.45, 145.0)
+        mdx, mdy, mdz = MANSION_DELTA
+        _shift_transform(17041, mdx, mdy, mdz)
+        _shift_verts_all(29, mdx, mdy, mdz)                 # Mansion_Static + Fountain_Water (100% Mansion)
+        _shift_verts_all(21, mdx, mdy, mdz)                 # 93 Mansion Furniture/Pool/Rugs/Chandeliers (100% Mansion)
+        _shift_verts_all(30, mdx, mdy, mdz, range(0, 19))   # 11 Upstairs Mansion props (leaves VIP Throne 666 in Neelami!)
+        if _sub_vert_range_disjoint(25, 1, 3) is not None:
+            _shift_verts_all(25, mdx, mdy, mdz, range(1, 4))
+            _shift_transform(1564, mdx, mdy, mdz)
+        else:
+            _set_active_recursive(1564, False, disable_render_col=True)
+
+        # Shift Player + ALL external Mansion characters, cars, spots & Chhotu Route P00..P25 by MANSION_DELTA
+        mansion_ext_gos = (
+            12306,  # Chhota Sheru
+            12451,  # Sherni
+            1515,   # Home Place
+            10170,  # Home TV
+            12303,  # Suit Machine
+            7323,   # Throne Sit
+            8807,   # Neelami TV Spot
+            1357,   # News
+            83,     # Home Spot
+            2947,   # HouseCarSpot SVZ
+            8352,   # HouseCarSpot LaFerano
+            12484,  # HomeBikeSpawnPoint
+            1062,   # Chhotu Royal Rolls
+            6562,   # Car Sparkle
+        )
+        ext_shifted = 0
+        for egid in mansion_ext_gos:
+            if _shift_transform(egid, mdx, mdy, mdz):
+                ext_shifted += 1
+        # Shift Chhotu School Trip Route (go=5748) waypoints inside old Mansion bounds
+        if 5748 in go_to_tf:
+            r_tf = _read_safe(go_to_tf[5748])
+            for cp in getattr(r_tf, "m_Children", []):
+                ctfo = tf_by_pid.get(getattr(cp, "path_id", 0))
+                if ctfo:
+                    ctt = ctfo.read_typetree()
+                    lp = ctt.get("m_LocalPosition", {"x": 0.0, "y": 0.0, "z": 0.0})
+                    if 1005.0 <= lp["x"] <= 1120.0 and -75.0 <= lp["z"] <= 30.0:
+                        ctt["m_LocalPosition"] = {"x": lp["x"] + mdx, "y": lp["y"] + mdy, "z": lp["z"] + mdz}
+                        ctfo.save_typetree(ctt)
+                        ext_shifted += 1
+
         gx, gy, gz = GATE_SPAWN_WORLD
         for gid in (14887, 15572):
             tfo = go_to_tf.get(gid)
@@ -1045,22 +1237,72 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 tt["m_LocalPosition"] = {"x": gx, "y": gy, "z": gz}
                 tt["m_LocalRotation"] = {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
                 tfo.save_typetree(tt)
-        print(f"[GateSpawn] Spawned Player (14887) & DefaultPos (15572) outside X Mansion Gate @ {GATE_SPAWN_WORLD}")
+        print(f"[MansionMove] Relocated Sheru Mansion + Mesh[29,21,30] + {ext_shifted} linked spots/chars/routes -> (740.0, 6.45, 145.0), Spawn @ {GATE_SPAWN_WORLD}")
 
-        # 6c. Carve open 7 crowded Downtown Skyscrapers cleanly (zero ghost colliders!)
+        # 6c. Move Police Station (6006, 100% standalone sb=0!) onto Old Mansion Lot (1062.77, 4.47, -12.78)
+        if 6006 in go_to_tf:
+            tt = go_to_tf[6006].read_typetree()
+            tt["m_LocalPosition"] = {"x": 1062.77, "y": 4.47, "z": -12.78}
+            tt["m_LocalRotation"] = _yaw_quat(0.0)
+            go_to_tf[6006].save_typetree(tt)
+            print("[CitySwap] Relocated Police Station (6006) onto Old Mansion Plot (1062.77, 4.47, -12.78)!")
+
+        # 6d. Swap 10 Pairs (= 20 Skyscrapers!) of disjoint Mesh[14] & Mesh[10] City Buildings via level1.resS + localAABB + Transform
+        swap_pairs = [
+            (11266, 10790),  # City Building OB9 C <-> OB9 B
+            (9055, 5454),    # City Building OB8 (tall) <-> Classic Building F (wide)
+            (1668, 7066),    # City Building L2 K <-> City Building L1 G
+            (3216, 7202),    # City Building L1 M 1 (tower) <-> City Building L1 F 1 (low)
+            (6951, 7690),    # City Building L1 L <-> City Building I
+            (8194, 3954),    # City Building L1 M 3 <-> City Building L1 N
+            (2374, 9219),    # City Building L2 I 2 (1) <-> City Building L1 R
+            (5010, 10439),   # Curved Building 1 <-> Classic Building A (Mesh[10])
+            (4248, 4953),    # Curved Building 2 <-> City Building OB9 D (Mesh[10])
+            (6878, 2012),    # Curved Building 4 <-> City Building OB6 2 (Mesh[10])
+        ]
+        swapped_cnt = 0
+        for ga, gb in swap_pairs:
+            ma, fsa, sca = _get_mr_mf(ga)
+            mb, fsb, scb = _get_mr_mf(gb)
+            ra = _sub_vert_range_disjoint(ma, fsa, sca)
+            rb = _sub_vert_range_disjoint(mb, fsb, scb)
+            ba = _sub_bounds(ma, fsa, sca)
+            bb = _sub_bounds(mb, fsb, scb)
+            if not (ra and rb and ba and bb):
+                continue
+            dx, dy, dz = bb[0] - ba[0], bb[1] - ba[1], bb[2] - ba[2]
+            _shift_verts_range(ma, ra[0], ra[1], fsa, sca, dx, dy, dz)
+            _shift_transform(ga, dx, dy, dz)
+            _shift_verts_range(mb, rb[0], rb[1], fsb, scb, -dx, -dy, -dz)
+            _shift_transform(gb, -dx, -dy, -dz)
+            swapped_cnt += 2
+        # Move City Building OB4 (10633) onto Old Police Station Plot (544.6, 8.0, -247.7)
+        ma4, fs4, sc4 = _get_mr_mf(10633)
+        r4 = _sub_vert_range_disjoint(ma4, fs4, sc4)
+        b4 = _sub_bounds(ma4, fs4, sc4)
+        if r4 and b4:
+            dx4, dy4, dz4 = 544.6 - b4[0], 7.87 - b4[1], -247.7 - b4[2]
+            _shift_verts_range(ma4, r4[0], r4[1], fs4, sc4, dx4, dy4, dz4)
+            _shift_transform(10633, dx4, dy4, dz4)
+            swapped_cnt += 1
+        print(f"[CitySwap] Swapped/relocated {swapped_cnt} City Buildings via synchronized resS + localAABB + Collider Transform")
+
+        # 6e. Clear 6 Downtown Skyscrapers for X Auto & Air Showcase Plaza (zero ghost colliders!)
         cleared_gos = 0
-        for bgid in (1818, 1256, 3234, 6649, 5175, 10633, 8107):
+        for bgid in (1818, 1256, 3234, 6649, 5175, 8107):
             cleared_gos += _set_active_recursive(bgid, False, disable_render_col=True)
-        print(f"[CityLayout] Cleared {cleared_gos} objects across 7 Downtown skyscrapers for X Auto Plaza & Boulevard")
+        print(f"[CityLayout] Cleared {cleared_gos} objects across 6 Downtown skyscrapers for X Auto Plaza & Boulevard")
 
-        # 6d. Mansion Open Center (remove middle Door_01 divider, slide Gate open, move Fountain aside, shuffle paired Furniture/Blocks)
+        # 6f. Mansion Open Center (remove middle Door_01 divider, Gate open, move Fountain_Water sub0 + Transform aside, synced Furniture shuffle)
         for dgid in (11600, 15876):
             _set_active_recursive(dgid, False, disable_render_col=True)
         if 1290 in go_to_tf:  # Sliding Gate slightly open
             tt = go_to_tf[1290].read_typetree()
             tt["m_LocalPosition"] = {"x": -5.8, "y": 0.0, "z": -41.0}
             go_to_tf[1290].save_typetree(tt)
-        if 12843 in go_to_tf:  # Move center Fountain_Water to west lawn so center driveway is wide open
+        r_fw = _sub_vert_range_disjoint(29, 0, 1)
+        if r_fw and 12843 in go_to_tf:
+            _shift_verts_range(29, r_fw[0], r_fw[1], 0, 1, -16.5, 0.0, 0.0)
             tt = go_to_tf[12843].read_typetree()
             tt["m_LocalPosition"] = {"x": -16.5, "y": 0.35, "z": -21.0}
             go_to_tf[12843].save_typetree(tt)
@@ -1114,21 +1356,24 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
         }
         shuf_cnt = 0
         for fname, (dx, dy, dz) in furniture_deltas.items():
+            fgid = mansion_name_to_gid.get(fname)
+            if not fgid:
+                continue
+            mfid, ffs, fsc = _get_mr_mf(fgid)
+            rf = _sub_vert_range_disjoint(mfid, ffs, fsc)
+            if not rf:
+                continue  # Keep visual + collider 100% locked if submesh shares vertices
+            _shift_verts_range(mfid, rf[0], rf[1], ffs, fsc, dx, dy, dz)
             for nm in (fname, f"Block {fname}"):
-                gid = mansion_name_to_gid.get(nm)
-                tfo = go_to_tf.get(gid) if gid else None
-                if tfo:
-                    tt = tfo.read_typetree()
-                    lp = tt.get("m_LocalPosition", {"x": 0.0, "y": 0.0, "z": 0.0})
-                    tt["m_LocalPosition"] = {"x": lp["x"] + dx, "y": lp["y"] + dy, "z": lp["z"] + dz}
-                    tfo.save_typetree(tt)
+                bgid = mansion_name_to_gid.get(nm)
+                if bgid and _shift_transform(bgid, dx, dy, dz):
                     shuf_cnt += 1
-        print(f"[Mansion] Removed middle Door_01 divider, moved Fountain aside, & shuffled {shuf_cnt} paired Furniture/Block items")
+        print(f"[Mansion] Removed Door_01 divider, moved Fountain aside, & synced+shuffled {shuf_cnt} paired Furniture/Block transforms+meshes")
 
-        # 6e. Activate 2 Gun-Wielding NPCs flanking Mansion Gate (Rhino Bodyguard 12587 + Black Panther Bodyguard 13304)
+        # 6g. Activate 2 Gun-Wielding NPCs flanking NEW Mansion Gate (Rhino 12587 + Black Panther 13304)
         if 9627 in go_to_tf:
             tt = go_to_tf[9627].read_typetree()
-            tt["m_LocalPosition"] = {"x": 1062.77, "y": 4.47, "z": -57.5}
+            tt["m_LocalPosition"] = {"x": 740.0, "y": 6.45, "z": 100.28}
             go_to_tf[9627].save_typetree(tt)
         for gid_pair, lx in [((3914, 12587), -6.5), ((3182, 13304), 6.5)]:
             for gid in gid_pair:
@@ -1139,9 +1384,9 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                     tt["m_LocalRotation"] = _yaw_quat(180.0)
                     tfo.save_typetree(tt)
             _set_active_recursive(gid_pair[1], True, disable_render_col=False)
-        print("[Bodyguards] Enabled 2 armed Gun NPCs (Rhino + Black Panther) flanking X Mansion Gate")
+        print("[Bodyguards] Enabled 2 armed Gun NPCs (Rhino + Black Panther) flanking NEW Mansion Gate @ (740.0, 6.45, 100.3)")
 
-        # 6f. Relocate Petrol Pump (4627), 18 Terraced Houses (178), 3 Mystery Zones & Downtown Parked Vehicle Showcase Row
+        # 6h. Relocate Petrol Pump (4627), 18 Terraced Houses (178), 3 Mystery Zones & Downtown Parked Vehicle Showcase Row
         moved_cnt = 0
         if 4627 in go_to_tf:  # Petrol Pump right inside Downtown X Plaza
             tt = go_to_tf[4627].read_typetree()
@@ -1150,9 +1395,7 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             go_to_tf[4627].save_typetree(tt)
             moved_cnt += 1
 
-        # Parked Showcase Vehicle Lineup in Downtown X Auto & Air Plaza (straight clean line along z=-152!)
         vehicle_spots = [
-            # (gid, local_pos, yaw_deg) — Show SUV parent is New Garage (700.07, 7.76, 336.0)
             (5124, (259.93, -3.16, -484.0), 180.0),   # Show SUV -> world (960.0, 4.6, -148.0)
             (15549, (938.0, 5.2, -152.0), 180.0),     # Helicopter (1)
             (15828, (914.0, 5.5, -152.0), 180.0),     # Aircraft Rocket (F22)
@@ -1170,7 +1413,6 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 tfo.save_typetree(tt)
                 moved_cnt += 1
 
-        # All 18 Terraced Houses (go=178) -> Downtown Boulevard + Coastal Avenue + 3 Mystery Zones
         house_placements = [
             # 5 Downtown X Plaza Shops & Villas
             ((865.0, 5.5, -198.0), (1.35, 2.25, 1.35), 0.0),
@@ -1178,11 +1420,11 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             ((925.0, 5.5, -198.0), (1.35, 2.40, 1.35), 0.0),
             ((955.0, 5.5, -198.0), (1.25, 1.85, 1.25), 0.0),
             ((890.0, 5.5, -35.0), (1.35, 2.15, 1.35), 90.0),
-            # 4 Coastal X-Beachfront Villas
+            # 4 Coastal X-Beachfront & New Mansion Avenue Villas
             ((1135.0, 3.8, -42.0), (1.25, 1.80, 1.25), -90.0),
             ((1160.0, 3.8, -15.0), (1.30, 2.05, 1.30), -90.0),
             ((1340.0, 2.2, -195.0), (1.35, 2.20, 1.35), 180.0),
-            ((1365.0, 2.2, -110.0), (1.30, 1.95, 1.30), 90.0),
+            ((670.0, 6.4, 105.0), (1.30, 2.00, 1.30), 90.0),
             # 3 Mystery Zone 1: Secret Cave Lab Outpost near Cave Entry (-344.8, 13.9, 88.8)
             ((-322.0, 13.5, 76.0), (1.35, 2.10, 1.35), -90.0),
             ((-368.0, 13.5, 74.0), (1.35, 1.85, 1.35), 90.0),
@@ -1211,7 +1453,17 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 moved_cnt += 1
         print(f"[WorldLayout] Relocated {moved_cnt} PetrolPump/ShowcaseVehicles/TerracedHouses/MysteryZones")
 
-        # 6g. Boost Dialogue AudioSources & keep City Ambient Sound calm
+        # 6i. Recompute Mesh.m_LocalAABB & commit level1.resS back into archive with .flags preserved!
+        for mpid, mc in mesh_cache.items():
+            _recompute_mesh_aabb(mc)
+            mc["obj"].save_typetree(mc["tt"])
+        from UnityPy.streams import EndianBinaryReader
+        new_ress = EndianBinaryReader(bytes(ress_buf), endian=ress_endian)
+        new_ress.flags = ress_flags
+        env.file.files["level1.resS"] = new_ress
+        print(f"[MeshSync] Saved updated vertices & localAABBs across {len(mesh_cache)} Combined Meshes in level1.resS")
+
+        # 6j. Boost Dialogue AudioSources & keep City Ambient Sound calm
         boosted_as = 0
         dialogue_gos = {12306, 12451, 5080, 8888, 3610, 8999, 1686}
         for pid, o in l1.objects.items():
@@ -1252,6 +1504,8 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
     dp_path.write_bytes(saved)
     env2 = UnityPy.load(str(dp_path))
     assert "level1" in env2.file.files
+    r2 = env2.file.files.get("level1.resS")
+    assert r2 is not None and r2.Length == len(ress_buf)
     print(f"[v1-Datapack] Saved & verified {dp_path} ({len(saved):,} bytes)")
 
 
