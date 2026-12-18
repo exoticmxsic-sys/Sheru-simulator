@@ -76,19 +76,7 @@ def write_wav_22050(out_wav: Path, pcm_bytes: bytes) -> None:
         wf.writeframes(pcm_bytes)
 
 
-def synthesize_one(api_key: str, api_url: str, primary: str, fallback: str, item: dict, voices: dict, out_dir: Path) -> str:
-    clip_name = item["old_clip_name"]
-    safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in clip_name)
-    out_wav = out_dir / f"{safe}.wav"
-    if out_wav.exists() and out_wav.stat().st_size > 1000:
-        return f"SKIP {out_wav.name}"
-
-    role = item.get("role", "narrator")
-    ref_id = voices.get(role, "")
-    text = (item.get("tts_text") or item.get("new_text") or "").strip()
-    if not text:
-        return f"EMPTY {clip_name}"
-
+def _tts_pcm22k(api_key: str, api_url: str, primary: str, fallback: str, ref_id: str, text: str) -> bytes:
     last_err = None
     for attempt in range(4):
         model = primary if attempt < 2 else fallback
@@ -107,17 +95,52 @@ def synthesize_one(api_key: str, api_url: str, primary: str, fallback: str, item
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=45) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 wav_raw = resp.read()
-            pcm_22k = extract_pcm16_mono_22050(wav_raw)
-            write_wav_22050(out_wav, pcm_22k)
-            dur = len(pcm_22k) / (22050 * 2)
-            return f"OK [{model}] {out_wav.name} ({dur:.2f}s)"
+            return extract_pcm16_mono_22050(wav_raw)
         except Exception as e:
             last_err = e
             time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"TTS failed for {text[:40]!r}: {last_err}")
 
-    raise RuntimeError(f"Failed {clip_name}: {last_err}")
+
+def synthesize_one(api_key: str, api_url: str, primary: str, fallback: str, item: dict, voices: dict, out_dir: Path, force: bool = False) -> str:
+    clip_name = item["old_clip_name"]
+    safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in clip_name)
+    out_wav = out_dir / f"{safe}.wav"
+    if (not force) and out_wav.exists() and out_wav.stat().st_size > 1000:
+        return f"SKIP {out_wav.name}"
+
+    turns = item.get("dialogue_turns")
+    if turns:
+        gap = b"\x00" * (int(22050 * 0.18) * 2)  # 180ms pause between speakers
+        parts = []
+        for idx, t in enumerate(turns):
+            ttxt = (t.get("text") or "").strip()
+            if not ttxt:
+                continue
+            ref_id = voices.get(t.get("role", "narrator"), "")
+            pcm = _tts_pcm22k(api_key, api_url, primary, fallback, ref_id, ttxt)
+            if idx > 0:
+                parts.append(gap)
+            parts.append(pcm)
+        if not parts:
+            return f"EMPTY {clip_name}"
+        pcm_22k = b"".join(parts)
+        write_wav_22050(out_wav, pcm_22k)
+        dur = len(pcm_22k) / (22050 * 2)
+        return f"OK [MULTI-{len(turns)}] {out_wav.name} ({dur:.2f}s)"
+
+    role = item.get("role", "narrator")
+    ref_id = voices.get(role, "")
+    text = (item.get("tts_text") or item.get("new_text") or "").strip()
+    if not text:
+        return f"EMPTY {clip_name}"
+
+    pcm_22k = _tts_pcm22k(api_key, api_url, primary, fallback, ref_id, text)
+    write_wav_22050(out_wav, pcm_22k)
+    dur = len(pcm_22k) / (22050 * 2)
+    return f"OK [{primary}] {out_wav.name} ({dur:.2f}s)"
 
 
 def main() -> None:
@@ -125,6 +148,7 @@ def main() -> None:
     parser.add_argument("--config", default="config/dialogue_pack.json")
     parser.add_argument("--out-dir", default="assets_voices")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
 
     api_key = os.environ.get("FISH_API_KEY", "").strip()
@@ -144,7 +168,7 @@ def main() -> None:
     done = 0
     errors = []
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futs = {pool.submit(synthesize_one, api_key, api_url, primary, fallback, item, voices, out_dir): item for item in clips}
+        futs = {pool.submit(synthesize_one, api_key, api_url, primary, fallback, item, voices, out_dir, args.force): item for item in clips}
         for fut in as_completed(futs):
             done += 1
             try:

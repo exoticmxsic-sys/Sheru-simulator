@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Patch v1 (Unity 6000.3.23f1) data.unity3d, datapack.unity3d, sharedassets1.resource, and global-metadata.dat v39."""
+"""Patch v1 (Unity 6000.3.23f1) data.unity3d, datapack.unity3d (including CombinedMesh level1.resS vertex swap + Mansion relocation), sharedassets1.resource, and global-metadata.dat v39."""
 
 from __future__ import annotations
 
@@ -11,13 +11,13 @@ import wave
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 import UnityPy
 
 
 FREQ_IDX_22050 = 5
 
-# Safe UI & branding strings for global-metadata.dat v39 (length-preserved via space padding, never touches C# paths)
+# Strict length-preserved UTF-8 replacements for global-metadata.dat v39 (new_len <= old_len)
 META_V39_REPLACEMENTS = {
     "https://play.google.com/store/apps/details?id=com.Skorax.SheruBhaiGame":
         "https://play.google.com/store/apps/details?id=com.xllc.sherusimulator   ",
@@ -38,21 +38,21 @@ META_V39_REPLACEMENTS = {
     "Sheru Bhai Life v.5": "Sheru Simulator X1 ",
     "Sheru Bhai Life v.2": "Sheru Simulator X  ",
     "PLAY SHERU BHAI LIFE SIMULATOR": "PLAY SHERU SIMULATOR BY X     ",
-    "Big new map, Auction, Dialogues, Sherni and much more.": "X City Edition: Auction, Miss Sherni, Sahaj & RAZ Squad",
-    "Sheru Bhai's son is here! Call him, take him along or send him to school.": "Sahaj is here! Call him, take him on drives or drop him at school.   ",
+    "Big new map, Auction, Dialogues, Sherni and much more.": "X City Edition: New Mansion, Deep Gun House & Malwain!",
+    "Sheru Bhai's son is here! Call him, take him along or send him to school.": "Sahaj is here! Call him, take him on drives or explore X City!         ",
     "New clothes for Sheru Bhai, Chhotu and Sherni, and new cars and bikes.": "New styles for Sheru, Sahaj & Miss Sherni, plus X City rides & friends!",
-    "Chhotu Sheru's school is coming soon.": "Sahaj's school trip is ready!        ",
+    "Chhotu Sheru's school is coming soon.": "Sahaj's X City mission is ready!     ",
     "Chhotu Sheru is coming to tell you something.": "Sahaj is coming to tell you something!       ",
     "Chhotu Sheru is running to you.": "Sahaj is running to you!       ",
     "Chhotu Sheru is with you.": "Sahaj is with you!       ",
     "Chhotu Sheru follows you.": "Sahaj follows you!       ",
-    "Chhotu Sheru is at home.": "Sahaj is at home!       ",
+    "Chhotu Sheru is at home.": "Sahaj is at X Mansion.   ",
     "Chhotu Sheru is at school.": "Sahaj is at school!       ",
     "Chhotu Sheru is here.": "Sahaj is here!       ",
-    "Proud papa of Chhotu Sheru": "Proud Papa of Sahaj       ",
+    "Proud papa of Chhotu Sheru": "X Boss • Papa of Sahaj    ",
     "CALL CHHOTU SHERU": "CALL SAHAJ       ",
     "Call Chhotu Sheru": "Call Sahaj       ",
-    "CHHOTU SHERU IS GOING HOME": "SAHAJ IS GOING HOME      ",
+    "CHHOTU SHERU IS GOING HOME": "SAHAJ IS GOING TO MANSION ",
     "CHHOTU SHERU IS GOING TO SCHOOL": "SAHAJ IS GOING TO SCHOOL      ",
     "CHHOTU SHERU IS RUNNING TO YOU": "SAHAJ IS RUNNING TO YOU      ",
     "WAIT, CHHOTU SHERU IS COMING BY CAR": "WAIT, SAHAJ IS COMING BY CAR       ",
@@ -63,7 +63,72 @@ META_V39_REPLACEMENTS = {
     "SHERU BHAI ROYAL BANK": "X LLC ROYAL BANK     ",
     "Sheru Bhai Mansion": "X Mansion         ",
     "SKORAX MOTORS": "X LLC MOTORS ",
+    "Gun Shop": "DeepGuns",
+    "Sheru Bhai's palace. Entry is not free.": "X Lakefront Mansion. Gate kholo boss!  ",
+    "Welcome to Insta, Sheru. Money is not followers. Catch me if you can.": "X Insta & POV App live! Malwain reel dalo, check POV on Google Play!   ",
+    "Diamond wali luxury car? Aaj woh bhi hamari hogi. Chalo, Neelami Ghar chalte hain!": "X Supercar auction shuru! Deep Gun House aur X Hall chalo, aaj shahar apna!       ",
+    "Golden private jet? Aaj woh Sheru Bhai ka hoga. Chalo, Neelami Ghar!": "Sonak Malwain show & X Jet auction! Chalo RAZ aur Hammu ke saath!   ",
+    "Diamond car ghar aa gayi! ": "X Supercar ghar aa gayi!  ",
+    "Ek... do... teen! Diamond car ab Sheru Bhai ki hui sai!": "Ek... do... teen! X Supercar ab Sheru & RAZ ki hui!   ",
+    "Baithiye, Sheru Bhai! Diamond car ki neelami bas shuru hone wali hai.": "Baithiye X Boss! X Supercar ki grand auction bas shuru hone wali h!  ",
+    "Baithiye, Sheru Bhai! Golden jet ki neelami bas shuru hone wali hai.": "Baithiye X Boss! X Jet ki grand auction bas shuru hone wali hai!    ",
+    "Swagat hai, Sheru Bhai! Andar chaliye, aapki VIP seat taiyaar hai.": "Swagat hai X Boss! RAZ, Deep, Hammu, Hardeep & Sonak wait me h!  ",
+    "Mubarak ho, Sheru Bhai! Sabse taqatwar bodyguard ab aapka hai.": "Mubarak ho Boss! RAZ, Hammu, Hardeep & Deep Squad ab saath h!  ",
+    "Mubarak ho, Sheru Bhai! Aapki diamond car bahar khadi hai. Ise ghar le jaiye, aaram se!": "Mubarak ho Boss! X Supercar bahar khadi h. Lakefront X Mansion le chalo!               ",
+    "Papa, I made you an Insta account! Post your first photo. Everyone will follow you!": "Papa Sahaj bol raha hu! Gate pe khade ho, andar Miss Sherni & RAZ wait kar rahe!    ",
+    "Drive the Diamond Car to your garage": "Drive X Supercar to X Mansion garage",
+    "Meet your Giant Bodyguard outside": "Meet RAZ & Squad at the gate!    ",
+    "Go to the Neelami Ghar": "Go to X City Auction  ",
+    "Sheru City": "X City    ",
+    "{0} Bhai hi jeetega!": "{0} Squad jeetega!  ",
 }
+
+# 20 XZ-footprint-matched downtown building swap pairs (40 buildings completely reshuffled across X City)
+CITY_BUILDING_SWAP_PAIRS = [
+    ("City Building OB8", "City Building L1 D 1"),
+    ("City Building L2 G 1", "City Building OB9 D"),
+    ("City Building L2 G 2", "City Building L1 E"),
+    ("City Building OB4", "City Building CC"),
+    ("City Building OB9 A", "City Block B3"),
+    ("City Building L2 K", "Parliament"),
+    ("City Building L1 M 1", "Classic Building I 1"),
+    ("City Building L1 M 2", "Classic Building I 2"),
+    ("City Building L1 M 3", "Industrial Building A"),
+    ("City Building OB9 C", "City Building L2 H"),
+    ("City Building I (1)", "City Building L1 F 1"),
+    ("City Building I", "Classic Building C 1"),
+    ("Curved Building 1", "City Building L1 D 2"),
+    ("Curved Building 2", "City Building L1 N"),
+    ("Curved Building 3", "City Building L1 R"),
+    ("Curved Building 4", "City Building L1 G"),
+    ("Curved Building 5", "City Building OB1"),
+    ("Classic Building E", "Classic Building F"),
+    ("City Building L2 I 1", "City Building L2 I 2 (1)"),
+    ("Factory E", "Classic Building A"),
+]
+
+# Relocate Sheru Mansion + entire estate from (1062.8, 4.5, -12.8) -> Lakefront Estate (795.0, 7.5, 330.0) beside New Garage
+MANSION_DELTA = (-267.8, 3.0, 342.8)
+MANSION_ESTATE_GO_IDS = [
+    17041,  # World/Sheru Bhai Mansion (includes Sliding Gate & all 20 doors/interior)
+    12303,  # World/Suit Machine
+    7323,   # World/Throne Sit
+    10170,  # Home TV
+    1357,   # Neelami/News
+    8807,   # Neelami/Neelami TV Spot
+    12306,  # Chhota Sheru (Sahaj)
+    1515,   # Chhotu School Trip/Home Place
+    1062,   # Chhotu School Trip/Chhotu Royal Rolls
+    6562,   # Chhotu School Trip/Car Sparkle
+    12451,  # Sherni (Miss Sherni)
+    2714,   # World/Sherni Spots
+    6494,   # World/Chhota Sheru Spots
+    9627,   # Bodyguards/Bodyguard Post
+    12484,  # Map/HomeBikeSpawnPoint
+    2947,   # Map/HouseCarSpot SVZ
+    8352,   # Map/HouseCarSpot LaFerano
+]
+GATE_SPAWN_WORLD = (795.0, 7.8, 281.0)  # Right outside Sliding Gate (z=289.0) facing North (+Z) into X Mansion!
 
 
 def _read_safe(obj):
@@ -140,6 +205,80 @@ def _transform_hsv(img: Image.Image, hue_shift: float = 0.0, sat_mul: float = 1.
     return Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), "RGBA").copy()
 
 
+def _make_font(size: int):
+    for fp in (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ):
+        if Path(fp).exists():
+            return ImageFont.truetype(fp, size)
+    return ImageFont.load_default()
+
+
+def _draw_sign_strip(w: int, h: int, bg_rgb, border_rgb, title: str, sub: str = "") -> Image.Image:
+    im = Image.new("RGBA", (w, h), bg_rgb + (255,))
+    dr = ImageDraw.Draw(im)
+    dr.rectangle([4, 4, w - 5, h - 5], outline=border_rgb + (255,), width=4)
+    f1 = _make_font(max(16, int(h * (0.36 if sub else 0.44))))
+    dr.text((w // 2, int(h * (0.34 if sub else 0.50))), title, fill=(255, 255, 255, 255), font=f1, anchor="mm")
+    if sub:
+        f2 = _make_font(max(12, int(h * 0.22)))
+        dr.text((w // 2, int(h * 0.73)), sub, fill=border_rgb + (255,), font=f2, anchor="mm")
+    return im
+
+
+def _paste_cover(canvas: Image.Image, src_path: Path, box: tuple[int, int, int, int]) -> None:
+    if not src_path.exists():
+        return
+    x0, y0, x1, y1 = box
+    tw, th = x1 - x0, y1 - y0
+    im = Image.open(src_path).convert("RGBA")
+    scale = max(tw / im.width, th / im.height)
+    nw, nh = max(1, int(round(im.width * scale))), max(1, int(round(im.height * scale)))
+    im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+    cx, cy = (nw - tw) // 2, (nh - th) // 2
+    cropped = im.crop((cx, cy, cx + tw, cy + th))
+    canvas.paste(cropped, (x0, y0))
+
+
+def _make_chat_badge_icon(w: int, h: int) -> Image.Image:
+    """Classic old-game speech-bubble ('...') chat icon rendered crisp at 4x."""
+    s = 4
+    cw, ch = w * s, h * s
+    im = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(im)
+    pad = int(min(cw, ch) * 0.05)
+    # Ocean-cyan badge circle + crisp white border
+    dr.ellipse([pad, pad, cw - pad - 1, ch - pad - 1], fill=(14, 165, 233, 255), outline=(255, 255, 255, 255), width=s * 2)
+    # Rounded speech bubble inside
+    bx0, by0, bx1, by1 = int(cw * 0.22), int(ch * 0.23), int(cw * 0.78), int(ch * 0.64)
+    dr.rounded_rectangle([bx0, by0, bx1, by1], radius=int(cw * 0.12), fill=(255, 255, 255, 255))
+    # Tail pointing bottom-left
+    dr.polygon([(int(cw * 0.34), int(ch * 0.61)), (int(cw * 0.50), int(ch * 0.61)), (int(cw * 0.30), int(ch * 0.79))], fill=(255, 255, 255, 255))
+    # 3 dots inside speech bubble
+    r = max(s, int(cw * 0.055))
+    cy_d = (by0 + by1) // 2
+    for fx in (0.36, 0.50, 0.64):
+        cx_d = int(cw * fx)
+        dr.ellipse([cx_d - r, cy_d - r, cx_d + r, cy_d + r], fill=(14, 165, 233, 255))
+    return im.resize((w, h), Image.Resampling.LANCZOS)
+
+
+def _make_cobalt_tile(orig: Image.Image) -> Image.Image:
+    """Turn GoldTile into a sleek normal cobalt-blue smartphone app icon tile preserving exact alpha mask."""
+    rgba = orig.convert("RGBA")
+    w, h = rgba.size
+    a = np.asarray(rgba, dtype=np.uint8)[..., 3]
+    yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+    xx = np.linspace(0.0, 1.0, w, dtype=np.float32)[None, :]
+    # Sleek modern Android/iOS Ocean-Blue gradient (#38BDF8 top-left -> #1D4ED8 bottom-right)
+    r = np.clip(56 * (1 - yy) + 29 * yy + 10 * (1 - xx), 0, 255).astype(np.uint8)
+    g = np.clip(189 * (1 - yy) + 78 * yy + 14 * (1 - xx), 0, 255).astype(np.uint8)
+    b = np.clip(248 * (1 - yy) + 216 * yy, 0, 255).astype(np.uint8)
+    out = np.stack([r, g, b, a], axis=-1)
+    return Image.fromarray(out, "RGBA")
+
+
 def patch_metadata_v39(meta_path: Path) -> int:
     data = bytearray(meta_path.read_bytes())
     magic, ver = struct.unpack_from("<II", data, 0)
@@ -147,8 +286,6 @@ def patch_metadata_v39(meta_path: Path) -> int:
         print(f"[MetaV39] Unexpected header magic=0x{magic:x} ver={ver}, skipping.")
         return 0
     lit_off, lit_bytes, str_count, data_off, data_size = struct.unpack_from("<5I", data, 8)
-    print(f"[MetaV39] litOff=0x{lit_off:x} count={str_count} dataOff=0x{data_off:x} dataSize=0x{data_size:x}")
-
     patched = 0
     region = bytes(data[data_off : data_off + data_size])
     for old_s, new_s in META_V39_REPLACEMENTS.items():
@@ -169,8 +306,6 @@ def patch_scene_ui_strings(env, scene_name: str, ui_renames: dict[str, str], dir
     af = env.file.files.get(scene_name)
     if not af or not hasattr(af, "objects"):
         return 0
-
-    # Ordered longest-first, protecting Assembly-CSharp reflection strings and Chhotu Suits paths
     pairs = sorted(
         [(k, v) for k, v in ui_renames.items() if k and v and k != v],
         key=lambda kv: -len(kv[0]),
@@ -182,7 +317,6 @@ def patch_scene_ui_strings(env, scene_name: str, ui_renames: dict[str, str], dir
         ("Skorax", "X LLC"),
         ("SKORAX", "X LLC"),
     ]
-
     patched = 0
     for pid, obj in af.objects.items():
         if obj.type.name != "MonoBehaviour":
@@ -193,11 +327,7 @@ def patch_scene_ui_strings(env, scene_name: str, ui_renames: dict[str, str], dir
             continue
         if len(raw) < 32:
             continue
-
-        new_raw = bytearray(raw)
         changed = False
-        # Parse aligned Unity strings in MonoBehaviour
-        # Note: scan 4-byte aligned offsets carefully so length-prefixed ASCII/UTF-8 strings update cleanly
         pos = 28
         out_chunks = bytearray(raw[:28])
         while pos + 4 <= len(raw):
@@ -231,7 +361,6 @@ def patch_scene_ui_strings(env, scene_name: str, ui_renames: dict[str, str], dir
         if changed:
             obj.set_raw_data(bytes(out_chunks))
             dirty_files.add(scene_name)
-
     print(f"[UI-Strings] {scene_name}: updated {patched} aligned UI strings")
     return patched
 
@@ -241,26 +370,20 @@ def patch_data_unity3d(data_path: Path, branding_dir: Path, dialogue_pack: dict)
     env = UnityPy.load(str(data_path))
     dirty: set[str] = set()
 
-    # 1. Opening Splash ('Sheru Splash', globalgamemanagers.assets[3], 1200x540)
     ggma = env.file.files.get("globalgamemanagers.assets")
     splash_src = branding_dir / "sheru_splash_v1.png"
     if ggma and 3 in ggma.objects and splash_src.exists():
-        obj = ggma.objects[3]
-        if obj.type.name == "Texture2D":
-            _save_tex(obj, Image.open(splash_src))
+        if ggma.objects[3].type.name == "Texture2D":
+            _save_tex(ggma.objects[3], Image.open(splash_src))
             dirty.add("globalgamemanagers.assets")
-            print("[v1-Data] Replaced Sheru Splash (globalgamemanagers.assets[3])")
+            print("[v1-Data] Replaced Sheru Splash")
 
     sa0 = env.file.files.get("sharedassets0.assets")
     if sa0:
-        # 2. Loading Background ('LoadingBackground-Brighter', [31], 2048x922)
         load_src = branding_dir / "loading_gta_bg.jpg"
         if 31 in sa0.objects and load_src.exists():
             _save_tex(sa0.objects[31], Image.open(load_src))
             dirty.add("sharedassets0.assets")
-            print("[v1-Data] Replaced LoadingBackground-Brighter (sharedassets0.assets[31])")
-
-        # 3. Home Screen Backdrop ('HomeBackground', [29] & [34], 2048x922)
         home_src = branding_dir / "mainmenu_mansion_bg.jpg"
         for pid in (29, 34):
             if pid in sa0.objects and home_src.exists():
@@ -268,31 +391,44 @@ def patch_data_unity3d(data_path: Path, branding_dir: Path, dialogue_pack: dict)
                 if d and "homebackground" in (d.m_Name or "").lower():
                     _save_tex(sa0.objects[pid], Image.open(home_src))
                     dirty.add("sharedassets0.assets")
-                    print(f"[v1-Data] Replaced HomeBackground (sharedassets0.assets[{pid}])")
-
-        # 4. HomeSheet title word ('SHERU BHAI' bottom gold region -> 'SHERU SIMULATOR')
         title_patch = branding_dir / "home_title_patch.png"
         if 33 in sa0.objects and title_patch.exists():
-            obj = sa0.objects[33]
-            d = _read_safe(obj)
+            d = _read_safe(sa0.objects[33])
             if d and d.m_Name == "HomeSheet":
                 hs = d.image.convert("RGBA")
-                # Erase original "SHERU BHAI" gold word in bottom band (x=780..1490, y=892..1024)
                 px = hs.load()
                 for yy in range(892, hs.height):
                     for xx in range(780, 1510):
                         px[xx, yy] = (0, 0, 0, 0)
-                patch_im = Image.open(title_patch).convert("RGBA")
-                hs.alpha_composite(patch_im, (770, 892))
-                _save_tex(obj, hs)
+                hs.alpha_composite(Image.open(title_patch).convert("RGBA"), (770, 892))
+                _save_tex(sa0.objects[33], hs)
                 dirty.add("sharedassets0.assets")
-                print("[v1-Data] Patched HomeSheet title -> SHERU SIMULATOR")
 
-        # Note: sharedassets0.assets[22] ('Suit White Gold') kept UNTOUCHED ("White & Gold hi shi h")!
+        # Convert golden Hand Phone preview (sa0[26]) & GoldCircle (sa0[17]) -> sleek Normal Dark/Blue Smartphone UI
+        if 26 in sa0.objects:
+            d = _read_safe(sa0.objects[26])
+            if d and "hand phone" in (d.m_Name or "").lower():
+                hp = _transform_hsv(
+                    d.image, hue_shift=178.0, sat_mul=1.18, val_mul=0.92,
+                    mask_fn=lambda h, s, v: (h >= 15.0) & (h <= 65.0) & (s > 0.14)
+                )
+                # Sleek dark matte outer bezel instead of warm cream
+                arr = np.asarray(hp.convert("RGBA"), dtype=np.uint8)
+                rgb = arr[..., :3]
+                is_cream = (rgb[..., 0] > 225) & (rgb[..., 1] > 218) & (rgb[..., 2] > 195) & (rgb[..., 2] < 245)
+                arr[is_cream, 0] = 240
+                arr[is_cream, 1] = 245
+                arr[is_cream, 2] = 250
+                _save_tex(sa0.objects[26], Image.fromarray(arr, "RGBA"))
+                dirty.add("sharedassets0.assets")
+                print("[Phone] Converted Hand Phone (sa0[26]) to normal cool slate/blue smartphone")
+        if 17 in sa0.objects:
+            d = _read_safe(sa0.objects[17])
+            if d and "goldcircle" in (d.m_Name or "").lower():
+                _save_tex(sa0.objects[17], _transform_hsv(d.image, hue_shift=180.0, sat_mul=1.15, val_mul=0.92))
+                dirty.add("sharedassets0.assets")
 
-    # 5. Patch level0 UI display strings
     patch_scene_ui_strings(env, "level0", dialogue_pack.get("ui_renames", {}), dirty)
-
     saved = env.file.save(packer="lz4")
     data_path.write_bytes(saved)
     env2 = UnityPy.load(str(data_path))
@@ -337,12 +473,143 @@ def _build_fsb5_pcm16(pcm_float: np.ndarray) -> tuple[bytes, int]:
     return main_hdr + struct.pack("<Q", sample_hdr) + pcm_padded, n_samples
 
 
-def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, dialogue_pack: dict) -> None:
+def _shuffle_combined_meshes_and_colliders(env, l1, gos, go_to_tf, dirty: set[str]) -> tuple[int, tuple | None]:
+    """Swap 40 downtown City Buildings directly inside CombinedMesh level1.resS AND swap their Collider Transform positions."""
+    t1092 = _read_safe(go_to_tf.get(1092)) if 1092 in go_to_tf else None
+    if not t1092:
+        return 0, None
+
+    # Map name -> building metadata
+    blds = {}
+    for cp in getattr(t1092, "m_Children", []):
+        tpid = getattr(cp, "path_id", 0)
+        tfo = l1.objects.get(tpid)
+        tf = _read_safe(tfo) if tfo else None
+        if not tf:
+            continue
+        gid = getattr(getattr(tf, "m_GameObject", None), "path_id", 0)
+        go = gos.get(gid)
+        if not go:
+            continue
+        mesh_pid = first_sm = cnt_sm = 0
+        for comp in getattr(go, "m_Component", []):
+            co = l1.objects.get(getattr(getattr(comp, "component", comp), "path_id", 0))
+            if not co:
+                continue
+            if co.type.name == "MeshFilter":
+                mp = getattr(_read_safe(co), "m_Mesh", None)
+                mesh_pid = getattr(mp, "path_id", 0)
+            elif co.type.name == "MeshRenderer":
+                sb = getattr(_read_safe(co), "m_StaticBatchInfo", None)
+                if sb:
+                    first_sm = getattr(sb, "firstSubMesh", 0)
+                    cnt_sm = getattr(sb, "subMeshCount", 0)
+        p = tf.m_LocalPosition
+        blds[go.m_Name] = {
+            "gid": gid,
+            "tfo": tfo,
+            "pos": (float(p.x), float(p.y), float(p.z)),
+            "mesh_pid": mesh_pid,
+            "first_sm": int(first_sm),
+            "cnt_sm": int(cnt_sm),
+        }
+
+    # Load level1.resS mutable buffer
+    sf = env.file.files.get("level1.resS")
+    if not sf:
+        print("[MapShuffle] level1.resS not found in datapack!")
+        return 0, None
+    res_raw = sf.save() if hasattr(sf, "save") else bytes(getattr(sf, "bytes", b""))
+    res_buf = bytearray(res_raw)
+
+    # Pre-read mesh stream metadata for level1[7, 9, 10, 14, 26]
+    mesh_meta = {}
+    for mid in (7, 9, 10, 14, 26):
+        mobj = l1.objects.get(mid)
+        if not mobj:
+            continue
+        md = mobj.read()
+        sd = getattr(md, "m_StreamData", None)
+        vd = getattr(md, "m_VertexData", None)
+        if not sd or not vd:
+            continue
+        chans = getattr(vd, "m_Channels", [])
+        streams = getattr(vd, "m_Streams", [])
+        mesh_meta[mid] = {
+            "soff": int(getattr(sd, "offset", 0)),
+            "vcount": int(getattr(vd, "m_VertexCount", 0)),
+            "stride": int(getattr(streams[0], "stride", 24) if streams else 24),
+            "pos_off": int(getattr(chans[0], "offset", 0) if chans else 0),
+            "subs": getattr(md, "m_SubMeshes", []),
+        }
+
+    def shift_vertices(info: dict, delta: tuple[float, float, float]) -> int:
+        mm = mesh_meta.get(info["mesh_pid"])
+        if not mm or info["cnt_sm"] <= 0:
+            return 0
+        dx, dy, dz = delta
+        first_sm, cnt_sm = info["first_sm"], info["cnt_sm"]
+        if first_sm + cnt_sm > len(mm["subs"]):
+            return 0
+        moved_v = 0
+        for si in range(first_sm, first_sm + cnt_sm):
+            sm = mm["subs"][si]
+            fv = int(getattr(sm, "firstVertex", 0))
+            vc = int(getattr(sm, "vertexCount", 0))
+            if vc <= 0 or fv + vc > mm["vcount"]:
+                continue
+            for vi in range(fv, fv + vc):
+                off = mm["soff"] + vi * mm["stride"] + mm["pos_off"]
+                x, y, z = struct.unpack_from("<fff", res_buf, off)
+                struct.pack_into("<fff", res_buf, off, x + dx, y + dy, z + dz)
+            moved_v += vc
+        return moved_v
+
+    swapped = 0
+    sample_check = None
+    for name_a, name_b in CITY_BUILDING_SWAP_PAIRS:
+        a = blds.get(name_a)
+        b = blds.get(name_b)
+        if not a or not b:
+            print(f"[MapShuffle] Skip missing pair ({name_a}, {name_b})")
+            continue
+        pa, pb = a["pos"], b["pos"]
+        dab = (pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2])
+        dba = (-dab[0], -dab[1], -dab[2])
+        va = shift_vertices(a, dab)
+        vb = shift_vertices(b, dba)
+        # Move Transforms (moves Collider children cleanly in lockstep!)
+        tta = a["tfo"].read_typetree()
+        tta["m_LocalPosition"] = {"x": pb[0], "y": pb[1], "z": pb[2]}
+        a["tfo"].save_typetree(tta)
+        ttb = b["tfo"].read_typetree()
+        ttb["m_LocalPosition"] = {"x": pa[0], "y": pa[1], "z": pa[2]}
+        b["tfo"].save_typetree(ttb)
+        if sample_check is None and va > 0:
+            mm = mesh_meta[a["mesh_pid"]]
+            fv0 = int(mm["subs"][a["first_sm"]].firstVertex)
+            off0 = mm["soff"] + fv0 * mm["stride"] + mm["pos_off"]
+            sample_check = (off0, struct.unpack_from("<fff", res_buf, off0))
+        swapped += 2
+        print(f"  [Swap] {name_a!r} ({va}v) <-> {name_b!r} ({vb}v)")
+
+    # Write mutated level1.resS back into UnityPy bundle container safely
+    new_res_bytes = bytes(res_buf)
+    try:
+        from UnityPy.streams import EndianBinaryReader
+        env.file.files["level1.resS"] = EndianBinaryReader(new_res_bytes, endian=getattr(sf, "endian", "<"))
+    except Exception:
+        sf.view = memoryview(new_res_bytes)
+    dirty.add("level1")
+    return swapped, sample_check
+
+
+def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, branding_dir: Path, dialogue_pack: dict) -> None:
     print(f"[v1-Datapack] Loading {dp_path} (173 MB)...")
     env = UnityPy.load(str(dp_path))
     dirty: set[str] = set()
 
-    # 1. Replace all 57 Hindi dialogue / combat / Neelami AudioClips in sharedassets1.assets + sharedassets1.resource
+    # 1. Replace all 58 Hindi multi-voice dialogue / combat / gunshop / ambient-intro AudioClips
     sa1 = env.file.files.get("sharedassets1.assets")
     res_path = data_dir / "sharedassets1.resource"
     if sa1 and res_path.exists() and voices_dir.exists():
@@ -366,7 +633,6 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, dial
                 buf.append(0)
             off = len(buf)
             buf.extend(fsb_bytes)
-
             if replaced == 0:
                 import fsb5
                 parsed = fsb5.FSB5(fsb_bytes)
@@ -390,58 +656,190 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, dial
         res_path.write_bytes(bytes(buf))
         print(f"[Audio] Replaced {replaced} AudioClips into sharedassets1.resource ({len(buf):,} bytes)")
 
-    # 2. Recolor Miss Sherni + City/Buildings/Roads/Map Atlases in sharedassets1.assets
     if sa1:
-        # Miss Sherni (Sherni_basecolor [494]): royal emerald-peacock sari tint
+        # 2A. Miss Sherni sari recolor (royal emerald-teal)
         if 494 in sa1.objects:
             d = _read_safe(sa1.objects[494])
             if d and "sherni" in (d.m_Name or "").lower():
                 new_im = _transform_hsv(
-                    d.image, hue_shift=162.0, sat_mul=1.12, val_mul=0.88,
+                    d.image, hue_shift=162.0, sat_mul=1.15, val_mul=0.90,
                     mask_fn=lambda h, s, v: (s > 0.25) & (v > 0.22)
                 )
                 _save_tex(sa1.objects[494], new_im)
                 dirty.add("sharedassets1.assets")
-                print("[Char] Recolored Miss Sherni (sa1[494])")
 
-        # Building City [568]: recolor top & right building facades cleanly while protecting Sheru photo bottom-left (x<930, y>1100)
+        # 2B. Normal Smartphone UI Overhaul (no golden phone look!)
+        if 349 in sa1.objects:
+            d = _read_safe(sa1.objects[349])
+            if d and "homewallpaper" in (d.m_Name or "").lower():
+                # Cool clean modern ice-slate phone wallpaper (#F1F5F9 -> #E2E8F0)
+                w, h = int(d.m_Width), int(d.m_Height)
+                yy = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
+                r = np.broadcast_to((243 - 22 * yy).astype(np.uint8), (h, w))
+                g = np.broadcast_to((247 - 16 * yy).astype(np.uint8), (h, w))
+                b = np.broadcast_to((252 - 8 * yy).astype(np.uint8), (h, w))
+                a = np.full((h, w), 255, dtype=np.uint8)
+                _save_tex(sa1.objects[349], Image.fromarray(np.stack([r, g, b, a], axis=-1), "RGBA"))
+                dirty.add("sharedassets1.assets")
+                print("[Phone] Converted HomeWallpaper (sa1[349]) to clean cool white-slate")
+
+        if 694 in sa1.objects:
+            d = _read_safe(sa1.objects[694])
+            if d and "goldtile" in (d.m_Name or "").lower():
+                _save_tex(sa1.objects[694], _make_cobalt_tile(d.image))
+                dirty.add("sharedassets1.assets")
+                print("[Phone] Converted GoldTile (sa1[694]) to Cobalt-Blue tile")
+
+        for pid, sub in [
+            (515, "Order Gold"),
+            (592, "Order Frame"),
+            (499, "Shop Gold Button"),
+            (882, "GoldRing"),
+            (576, "Dress Up Navy Gold Card"),
+            (605, "Dress Up Navy Gold"),
+            (387, "Wardrobe Atlas"),
+            (445, "Weapon Photos"),
+        ]:
+            obj = sa1.objects.get(pid)
+            if obj and obj.type.name == "Texture2D":
+                d = _read_safe(obj)
+                if d:
+                    _save_tex(
+                        obj,
+                        _transform_hsv(
+                            d.image, hue_shift=178.0, sat_mul=1.18, val_mul=0.93,
+                            mask_fn=lambda h, s, v: (h >= 15.0) & (h <= 65.0) & (s > 0.18),
+                        ),
+                    )
+                    dirty.add("sharedassets1.assets")
+
+        for pid in (341, 490, 545, 679, 717, 859, 873, 875):
+            obj = sa1.objects.get(pid)
+            if obj and obj.type.name == "Texture2D":
+                d = _read_safe(obj)
+                if d:
+                    _save_tex(
+                        obj,
+                        _transform_hsv(
+                            d.image, hue_shift=180.0, sat_mul=1.12, val_mul=0.95,
+                            mask_fn=lambda h, s, v: (h >= 18.0) & (h <= 62.0) & (s > 0.22),
+                        ),
+                    )
+                    dirty.add("sharedassets1.assets")
+        print("[Phone] Converted Order Gold, Tiles & Icons to modern normal smartphone UI")
+
+        # 2C. Classic Old-Game Chat Icon (Talk Badge sa1[467]) & Cyan Talk Strips (sa1[884, 978])
+        if 467 in sa1.objects:
+            d = _read_safe(sa1.objects[467])
+            if d and "talk badge" in (d.m_Name or "").lower():
+                _save_tex(sa1.objects[467], _make_chat_badge_icon(int(d.m_Width), int(d.m_Height)))
+                dirty.add("sharedassets1.assets")
+                print("[ChatIcon] Replaced Talk Badge (sa1[467]) with classic speech-bubble chat icon")
+        for pid in (884, 978):
+            obj = sa1.objects.get(pid)
+            if obj and obj.type.name == "Texture2D":
+                d = _read_safe(obj)
+                if d:
+                    _save_tex(
+                        obj,
+                        _transform_hsv(
+                            d.image, hue_shift=165.0, sat_mul=1.35, val_mul=0.95,
+                            mask_fn=lambda h, s, v: (h >= 18.0) & (h <= 65.0) & (s > 0.20),
+                        ),
+                    )
+                    dirty.add("sharedassets1.assets")
+
+        # 2D. Building City [568] Billboards + Posters (POV, Sonak Malwain, Deep Gun House, X Company) + Store TV Card [584]
         if 568 in sa1.objects:
             d = _read_safe(sa1.objects[568])
             if d and "building city" in (d.m_Name or "").lower():
                 orig_im = d.image.convert("RGBA")
-                recol = _transform_hsv(orig_im, hue_shift=28.0, sat_mul=1.08, val_mul=0.92)
+                # Shift concrete & brick strongly while preserving bottom-left Sheru+car photo
+                recol = _transform_hsv(orig_im, hue_shift=115.0, sat_mul=1.22, val_mul=0.88)
                 w, h = orig_im.size
-                y0, x1 = int(h * 0.54), int(w * 0.46)
-                recol.paste(orig_im.crop((0, y0, x1, h)), (0, y0))
+                recol.paste(orig_im.crop((0, int(h * 0.54), int(w * 0.46), h)), (0, int(h * 0.54)))
+
+                malwain_p = branding_dir / "malwain_poster.jpg"
+                pov_p = branding_dir / "pov_billboard.jpg"
+                gun_p = branding_dir / "deep_gun_house.jpg"
+                x_p = branding_dir / "x_company_banner.jpg"
+
+                # Replace all major billboards on top half
+                _paste_cover(recol, malwain_p, (696, 226, 1040, 452))   # Burgers $2.95 -> Malwain (Sonak)
+                _paste_cover(recol, malwain_p, (696, 648, 1040, 846))   # Love red coat -> Malwain
+                _paste_cover(recol, malwain_p, (1524, 462, 1806, 740))  # Pop-art -> Malwain
+                _paste_cover(recol, pov_p, (376, 0, 668, 314))          # Cola -> POV App
+                _paste_cover(recol, pov_p, (668, 0, 1040, 226))         # Energy Drink -> POV App
+                _paste_cover(recol, pov_p, (376, 512, 696, 724))        # Destination -> POV App
+                _paste_cover(recol, pov_p, (1244, 462, 1524, 740))      # Sale 50% -> POV App
+                _paste_cover(recol, gun_p, (376, 314, 696, 512))        # Power Crimson -> Deep Gun House
+                _paste_cover(recol, gun_p, (1524, 740, 1806, 1044))     # Road/Coffee -> Deep Gun House
+                _paste_cover(recol, x_p, (696, 452, 1040, 648))         # Casino Royal -> X LLC X City
+                _paste_cover(recol, x_p, (1528, 0, 1806, 180))          # Conquer Ice -> X LLC X City
+
+                # Replace top-left vertical street shop signs (x=0..376) with custom X-City shop signage
+                recol.paste(_draw_sign_strip(376, 100, (15, 23, 42), (56, 189, 248), "DEEP GUN HOUSE", "DEEP SRAN • X CITY ARMORY"), (0, 0))
+                recol.paste(_draw_sign_strip(376, 104, (63, 60, 168), (255, 255, 255), "POV APP", "POINT OF VIEW • PLAY STORE"), (0, 260))
+                recol.paste(_draw_sign_strip(376, 184, (17, 24, 39), (245, 158, 11), "X COMPANY", "SHERU x RAZ • X LLC"), (0, 512))
+                recol.paste(_draw_sign_strip(376, 164, (113, 63, 18), (253, 224, 71), "MALWAIN", "SONAK • NEW HIT SONG"), (0, 772))
+
                 _save_tex(sa1.objects[568], recol)
                 dirty.add("sharedassets1.assets")
-                print("[CityTex] Overhauled Building City (sa1[568])")
+                print("[Billboards] Composited POV, Sonak Malwain, Deep Gun House & X Company posters onto Building City")
 
-        # City Buildings, Roads, Airport, Police, Grass, Maps
+        if 584 in sa1.objects:
+            d = _read_safe(sa1.objects[584])
+            x_p = branding_dir / "x_company_banner.jpg"
+            if d and "store tv card" in (d.m_Name or "").lower() and x_p.exists():
+                tv = _transform_hsv(
+                    d.image, hue_shift=178.0, sat_mul=1.15, val_mul=0.92,
+                    mask_fn=lambda h, s, v: (h >= 15.0) & (h <= 65.0) & (s > 0.16),
+                )
+                _paste_cover(tv, x_p, (158, 48, 530, 260))
+                _save_tex(sa1.objects[584], tv)
+                dirty.add("sharedassets1.assets")
+                print("[Billboards] Updated Store TV Card (sa1[584]) with X Company banner")
+
+        # 2E. Vivid Skyscraper Glass & City Architectural Overhaul
+        # Building Town GPT [435]: boost saturation on pale blue-grey glass -> Rich Emerald & Warm Bronze!
+        if 435 in sa1.objects:
+            d = _read_safe(sa1.objects[435])
+            if d:
+                rgba = d.image.convert("RGBA")
+                arr = np.asarray(rgba, dtype=np.float32) / 255.0
+                rgb, alpha = arr[..., :3], arr[..., 3:4]
+                h, s, v = _rgb_to_hsv_np(rgb)
+                glass = (h >= 150.0) & (h <= 255.0) & (v > 0.15)
+                h = np.where(glass, 162.0, (h + 32.0) % 360.0)
+                s = np.where(glass, np.clip(s * 2.4 + 0.18, 0.0, 0.85), np.clip(s * 1.35 + 0.05, 0.0, 0.75))
+                v = np.where(glass, np.clip(v * 0.92, 0.0, 1.0), np.clip(v * 0.88, 0.0, 1.0))
+                out = np.concatenate([_hsv_to_rgb_np(h, s, v), alpha], axis=-1)
+                _save_tex(sa1.objects[435], Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), "RGBA"))
+                dirty.add("sharedassets1.assets")
+                print("[CityTex] Rich Emerald & Bronze overhaul on Building Town GPT (sa1[435])")
+
         tex_shifts = [
-            (435, "Building Town GPT", 36.0, 1.10, 0.90),
-            (432, "Building Classic", 145.0, 1.05, 0.93),
-            (525, "Police Station Building", 24.0, 1.06, 0.92),
-            (511, "Building Airport", -35.0, 1.12, 0.94),
-            (491, "Building Colours", 42.0, 1.15, 0.95),
-            (529, "Mansion Far", 18.0, 1.08, 0.95),
-            (463, "Light Road Asphalt", 0.0, 0.85, 0.72),
-            (391, "Light Ground Grass", -18.0, 1.15, 0.84),
-            (345, "CityMapFull", 18.0, 1.15, 0.88),
-            (753, "CityMap", 18.0, 1.15, 0.88),
+            (432, "Building Classic", 155.0, 1.45, 0.92),
+            (525, "Police Station Building", 195.0, 1.15, 0.88),
+            (511, "Building Airport", -45.0, 1.25, 0.94),
+            (491, "Building Colours", 125.0, 1.35, 0.95),
+            (529, "Mansion Far", 135.0, 1.20, 0.96),
+            (463, "Light Road Asphalt", 0.0, 0.80, 0.68),
+            (391, "Light Ground Grass", -22.0, 1.25, 0.80),
+            (345, "CityMapFull", 170.0, 1.18, 0.86),
+            (753, "CityMap", 170.0, 1.18, 0.86),
         ]
         for pid, sub, hs, sm, vm in tex_shifts:
             obj = sa1.objects.get(pid)
-            if not obj or obj.type.name != "Texture2D":
-                continue
-            d = _read_safe(obj)
-            if d and sub.lower() in (d.m_Name or "").lower():
-                _save_tex(obj, _transform_hsv(d.image, hue_shift=hs, sat_mul=sm, val_mul=vm))
-                dirty.add("sharedassets1.assets")
-                print(f"[CityTex] Recolored sa1[{pid}] {d.m_Name!r}")
+            if obj and obj.type.name == "Texture2D":
+                d = _read_safe(obj)
+                if d and sub.lower() in (d.m_Name or "").lower():
+                    _save_tex(obj, _transform_hsv(d.image, hue_shift=hs, sat_mul=sm, val_mul=vm))
+                    dirty.add("sharedassets1.assets")
 
-    # 3. Map Layout & Skyline Reshaping in level1 (ONLY unbatched sb=0 objects + clean disable of old blocks)
+    # 3. Level1 Scene Layout: 40-Building CombinedMesh Shuffle + Mansion Relocation + Gate Spawn
     l1 = env.file.files.get("level1")
+    sample_verify = None
     if l1:
         gos = {pid: _read_safe(o) for pid, o in l1.objects.items() if o.type.name == "GameObject"}
         go_to_tf = {}
@@ -455,46 +853,62 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, dial
                     if gpid:
                         go_to_tf[gpid] = o
 
-        # Disable 4 recognizable old city blocks (and their Collider children) to open fresh skyline sightlines
-        hide_blocks = {9385, 2012, 7758, 4182}  # City Building OB6 1..4
-        hidden_cnt = 0
-        for gpid in hide_blocks:
-            obj = l1.objects.get(gpid)
-            if obj and obj.type.name == "GameObject":
-                tt = obj.read_typetree()
-                tt["m_IsActive"] = False
-                obj.save_typetree(tt)
-                hidden_cnt += 1
+        # 3A. Swap 40 Downtown City Buildings (CombinedMesh level1.resS vertices + Collider Transforms)
+        swapped_cnt, sample_verify = _shuffle_combined_meshes_and_colliders(env, l1, gos, go_to_tf, dirty)
+        print(f"[MapShuffle] Swapped {swapped_cnt} downtown City Buildings across CombinedMesh + Colliders!")
 
-        # Move, rotate & scale sb=0 Village Houses -> turn them into tall modern X Plaza buildings near downtown & beach!
-        # Original 'Village Houses' (go=178) has 18 sb=0 Terraced House children; shift 10 of them into downtown/beachfront skyline!
-        moved_cnt = 0
+        # 3B. Relocate Sheru Bhai Mansion + Entire Estate to Lakefront Estate (795.0, 7.5, 330.0)
+        dx, dy, dz = MANSION_DELTA
+        shifted_estate = 0
+        for gid in MANSION_ESTATE_GO_IDS:
+            tfo = go_to_tf.get(gid)
+            if not tfo:
+                continue
+            tt = tfo.read_typetree()
+            lp = tt.get("m_LocalPosition", {"x": 0.0, "y": 0.0, "z": 0.0})
+            tt["m_LocalPosition"] = {
+                "x": float(lp["x"]) + dx,
+                "y": float(lp["y"]) + dy,
+                "z": float(lp["z"]) + dz,
+            }
+            tfo.save_typetree(tt)
+            shifted_estate += 1
+        print(f"[MansionMove] Shifted {shifted_estate} Mansion Estate objects by {MANSION_DELTA} -> Lakefront (795.0, 7.5, 330.0)")
+
+        # 3C. Spawn Player & Player Default Pos right outside Mansion Sliding Gate facing North (+Z)
+        gx, gy, gz = GATE_SPAWN_WORLD
+        for gid in (14887, 15572):
+            tfo = go_to_tf.get(gid)
+            if not tfo:
+                continue
+            tt = tfo.read_typetree()
+            tt["m_LocalPosition"] = {"x": gx, "y": gy, "z": gz}
+            tt["m_LocalRotation"] = {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
+            tfo.save_typetree(tt)
+        print(f"[GateSpawn] Positioned Player (14887) & DefaultPos (15572) at Mansion Gate {GATE_SPAWN_WORLD}")
+
+        # 3D. Move Village Houses (go=178) into the vacated old Mansion lot (1040..1085, -35..+10) & Waterfront
+        moved_v = 0
         new_placements = [
-            ((1120.0, 3.0, -310.0), (1.35, 2.35, 1.35)),  # Replacing OB6 1/2 corner with tall twin towers
-            ((1174.0, 2.0, -354.0), (1.40, 2.60, 1.40)),  # Replacing OB6 3/4 corner with mega skyscraper
-            ((848.0, 5.5, -245.0), (1.20, 2.10, 1.20)),   # Central Plaza North
-            ((942.0, 5.5, -355.0), (1.25, 1.95, 1.25)),   # Mid-block plaza
-            ((710.0, 6.2, -165.0), (1.30, 2.20, 1.30)),   # West avenue tower
-            ((1045.0, 4.5, -185.0), (1.15, 1.85, 1.15)),  # Mansion approach landmark
-            ((1340.0, 2.0, -210.0), (1.35, 2.25, 1.35)),  # Waterfront East Boulevard
-            ((1365.0, 2.0, -110.0), (1.30, 2.00, 1.30)),  # Waterfront Promenade
-            ((575.0, 8.0, -215.0), (1.10, 1.45, 1.10)),   # Near Police Plaza
-            ((630.0, 6.8, -145.0), (1.25, 1.80, 1.25)),   # Northwest City Gate
+            ((1058.0, 4.5, -14.0), (1.35, 2.25, 1.35)),  # Old Mansion plot center tower
+            ((1076.0, 4.5, -28.0), (1.20, 1.80, 1.20)),  # Old Mansion plot corner
+            ((1042.0, 4.5, 4.0), (1.25, 1.95, 1.25)),    # Old Mansion plot north
+            ((1340.0, 2.0, -210.0), (1.35, 2.25, 1.35)), # Waterfront East Boulevard
+            ((1365.0, 2.0, -110.0), (1.30, 2.00, 1.30)), # Waterfront Promenade
+            ((848.0, 5.5, -245.0), (1.20, 2.10, 1.20)),  # Central Plaza North
+            ((710.0, 6.2, -165.0), (1.30, 2.20, 1.30)),  # West avenue tower
+            ((575.0, 8.0, -215.0), (1.10, 1.45, 1.10)),  # Near Police Plaza
         ]
-        # Relocate Police Station (go=6006, sb=0) slightly & rotate 90 deg, and Red Airport Plane (go=18386)
         if 18386 in go_to_tf:
             tfo = go_to_tf[18386]
             tt = tfo.read_typetree()
             tt["m_LocalPosition"] = {"x": -810.0, "y": 11.5, "z": -590.0}
             tfo.save_typetree(tt)
-            moved_cnt += 1
-
+            moved_v += 1
         if 178 in go_to_tf:
             t178 = _read_safe(go_to_tf[178])
-            children = getattr(t178, "m_Children", [])
-            for idx, cp in enumerate(children):
-                tpid = getattr(cp, "path_id", 0)
-                tfo = tf_by_pid.get(tpid)
+            for idx, cp in enumerate(getattr(t178, "m_Children", [])):
+                tfo = tf_by_pid.get(getattr(cp, "path_id", 0))
                 if not tfo:
                     continue
                 tt = tfo.read_typetree()
@@ -503,22 +917,28 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, dial
                     tt["m_LocalPosition"] = {"x": pos[0], "y": pos[1], "z": pos[2]}
                     tt["m_LocalScale"] = {"x": scl[0], "y": scl[1], "z": scl[2]}
                 else:
-                    # Shift remaining village houses slightly for fresh cluster layout
                     lp = tt.get("m_LocalPosition", {"x": 0.0, "y": 10.0, "z": 1500.0})
                     tt["m_LocalPosition"] = {"x": lp["x"] + (idx % 3 - 1) * 18.0, "y": lp["y"], "z": lp["z"] + 25.0}
                 tfo.save_typetree(tt)
-                moved_cnt += 1
+                moved_v += 1
 
         dirty.add("level1")
-        print(f"[CityMap] Hid {hidden_cnt} old blocks, relocated/scaled {moved_cnt} sb=0 buildings cleanly")
+        print(f"[CityMap] Relocated {moved_v} Village/Airport objects (old Mansion plot replaced!)")
 
-        # 4. Patch level1 UI display names & character renames (Sahaj, Miss Sherni, RAZ, Hammu, Hardeep, Deep Sran, Sonak)
+        # 3E. Update level1 UI text strings (Deep Gun House, Sahaj, Miss Sherni, RAZ Squad, etc.)
         patch_scene_ui_strings(env, "level1", dialogue_pack.get("ui_renames", {}), dirty)
 
     saved = env.file.save(packer="lz4")
     dp_path.write_bytes(saved)
     env2 = UnityPy.load(str(dp_path))
     assert "level1" in env2.file.files
+    if sample_verify is not None:
+        off0, expected_xyz = sample_verify
+        sf2 = env2.file.files.get("level1.resS")
+        b2 = sf2.save() if hasattr(sf2, "save") else bytes(getattr(sf2, "bytes", b""))
+        got_xyz = struct.unpack_from("<fff", b2, off0)
+        assert all(abs(a - b) < 1e-3 for a, b in zip(got_xyz, expected_xyz)), f"level1.resS roundtrip mismatch: {got_xyz} != {expected_xyz}"
+        print(f"[Verify] level1.resS roundtrip vertex verified @ 0x{off0:x} -> {got_xyz}")
     print(f"[v1-Datapack] Saved & verified {dp_path} ({len(saved):,} bytes)")
 
 
@@ -536,7 +956,7 @@ def main() -> None:
 
     patch_metadata_v39(Path(args.meta))
     patch_data_unity3d(data_dir / "data.unity3d", Path(args.branding_dir), dialogue_pack)
-    patch_datapack_unity3d(data_dir / "datapack.unity3d", data_dir, Path(args.voices_dir), dialogue_pack)
+    patch_datapack_unity3d(data_dir / "datapack.unity3d", data_dir, Path(args.voices_dir), Path(args.branding_dir), dialogue_pack)
 
 
 if __name__ == "__main__":
