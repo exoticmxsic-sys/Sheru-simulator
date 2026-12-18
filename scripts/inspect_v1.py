@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import copy
 from pathlib import Path
-import numpy as np
 import UnityPy
 
 
@@ -32,22 +31,29 @@ def main():
     if sa0 and 22 in sa0.objects:
         d22 = read_safe(sa0.objects[22])
         im = d22.image.convert("RGB")
-        arr = np.asarray(im, dtype=np.float32) / 255.0
-        mx = arr.max(axis=-1)
-        mn = arr.min(axis=-1)
-        df = mx - mn
-        sat = np.where(mx > 1e-6, df / np.maximum(mx, 1e-6), 0.0)
-        val = mx
-        out.append(f"  size={im.size} v<0.25: {((val<0.25).mean()*100):.1f}% | low_sat(s<0.15 & v>0.60): {(((sat<0.15)&(val>0.60)).mean()*100):.1f}% | med_sat(0.15<=s<0.35): {(((sat>=0.15)&(sat<0.35)&(val>0.3)).mean()*100):.1f}% | warm_tan/gold(s>=0.25): {((sat>=0.25).mean()*100):.1f}%")
-        # Check quadrants (UV quarters)
-        h, w = val.shape
+        w, h = im.size
+        px = list(im.getdata())
+        n = len(px)
+        vlt, lsat, msat, wgold = 0, 0, 0, 0
+        for r, g, b in px:
+            mx = max(r, g, b) / 255.0
+            mn = min(r, g, b) / 255.0
+            s = (mx - mn) / mx if mx > 1e-6 else 0.0
+            if mx < 0.25: vlt += 1
+            if s < 0.15 and mx > 0.60: lsat += 1
+            if 0.15 <= s < 0.35 and mx > 0.30: msat += 1
+            if s >= 0.25: wgold += 1
+        out.append(f"  size={im.size} v<0.25:{vlt*100/n:.1f}% white(s<.15,v>.6):{lsat*100/n:.1f}% mid:{msat*100/n:.1f}% gold/tan:{wgold*100/n:.1f}%")
         for qy in range(2):
             for qx in range(2):
-                sub_v = val[qy*h//2:(qy+1)*h//2, qx*w//2:(qx+1)*w//2]
-                sub_s = sat[qy*h//2:(qy+1)*h//2, qx*w//2:(qx+1)*w//2]
-                sub_c = arr[qy*h//2:(qy+1)*h//2, qx*w//2:(qx+1)*w//2]
-                med = np.median(sub_c.reshape(-1, 3), axis=0) * 255
-                out.append(f"  quad({qx},{qy}) medRGB=({med[0]:.0f},{med[1]:.0f},{med[2]:.0f}) white%={(((sub_s<0.18)&(sub_v>0.55)).mean()*100):.1f}% dark%={((sub_v<0.25).mean()*100):.1f}%")
+                crop = list(im.crop((qx*w//2, qy*h//2, (qx+1)*w//2, (qy+1)*h//2)).getdata())
+                qn = len(crop)
+                wh = sum(1 for r, g, b in crop if (max(r, g, b) / 255.0) > 0.55 and ((max(r, g, b) - min(r, g, b)) / max(max(r, g, b), 1)) < 0.18)
+                dk = sum(1 for r, g, b in crop if max(r, g, b) / 255.0 < 0.25)
+                ar = sum(r for r, _, _ in crop) / qn
+                ag = sum(g for _, g, _ in crop) / qn
+                ab = sum(b for _, _, b in crop) / qn
+                out.append(f"  quad({qx},{qy}) avgRGB=({ar:.0f},{ag:.0f},{ab:.0f}) white%={wh*100/qn:.1f}% dark%={dk*100/qn:.1f}%")
 
     env = UnityPy.load("v1_data/datapack.unity3d")
     l1 = env.file.files.get("level1")
