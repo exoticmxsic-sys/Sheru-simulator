@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Verify Collider mesh coordinate space, CombinedMesh vertex disjointness, Mansion meshes, Terrain flat spots, and UI PNGs (Chat, GunShop, Wallpaper, OrderFrame)."""
+"""Deep capability test: Map Ground/Terrain/Roads/TrafficWaypoints, all Character SkinnedMeshes/UVs/Textures, Lighting/Skybox, and untouched TV/Vehicle/Landmark textures."""
 
 from __future__ import annotations
 
 import struct
 from pathlib import Path
 
+from PIL import Image, ImageDraw
 import UnityPy
 
 
@@ -35,163 +36,237 @@ def get_comp_objs(go):
     return res
 
 
-def mesh_bbox(env, mobj):
-    md = mobj.read()
-    raw_vd = getattr(md, "m_VertexData", None)
-    sd = getattr(md, "m_StreamData", None)
-    vcount = getattr(raw_vd, "m_VertexCount", 0)
-    data = bytes(getattr(raw_vd, "m_DataSize", b"") or b"")
-    if (not data) and sd:
-        spath = getattr(sd, "path", "")
-        soff = int(getattr(sd, "offset", 0))
-        ssize = int(getattr(sd, "size", 0))
-        sname = spath.split("/")[-1] if spath else ""
-        sf = env.file.files.get(sname) or env.file.files.get(spath)
-        if sf:
-            if hasattr(sf, "read_bytes"):
-                sf.Position = soff
-                data = sf.read_bytes(ssize)
-            elif hasattr(sf, "save"):
-                data = sf.save()[soff : soff + ssize]
-    if not data or vcount <= 0:
-        return None
-    chans = getattr(raw_vd, "m_Channels", [])
-    offset = getattr(chans[0], "offset", 0)
-    streams = getattr(raw_vd, "m_Streams", [])
-    stride = getattr(streams[0], "stride", 24) if streams else 24
-    mn = [1e9, 1e9, 1e9]
-    mx = [-1e9, -1e9, -1e9]
-    for vi in range(0, vcount, max(1, vcount // 300)):
-        x, y, z = struct.unpack_from("<fff", data, vi * stride + offset)
-        if x < mn[0]: mn[0] = x
-        if y < mn[1]: mn[1] = y
-        if z < mn[2]: mn[2] = z
-        if x > mx[0]: mx[0] = x
-        if y > mx[1]: mx[1] = y
-        if z > mx[2]: mx[2] = z
-    return mn, mx, vcount, len(getattr(md, "m_SubMeshes", []))
+def read_mesh_info(env, mobj):
+    """Read vertex positions + UVs cleanly from streamData or m_VertexData."""
+    try:
+        md = mobj.read()
+        vd = getattr(md, "m_VertexData", None)
+        sd = getattr(md, "m_StreamData", None)
+        subs = getattr(md, "m_SubMeshes", [])
+        if not vd:
+            return None
+        vcount = int(getattr(vd, "m_VertexCount", 0))
+        data = bytes(getattr(vd, "m_DataSize", b"") or b"")
+        if (not data) and sd:
+            spath = getattr(sd, "path", "")
+            soff = int(getattr(sd, "offset", 0))
+            ssize = int(getattr(sd, "size", 0))
+            sname = spath.split("/")[-1] if spath else ""
+            sf = env.file.files.get(sname) or env.file.files.get(spath)
+            if sf:
+                if hasattr(sf, "read_bytes"):
+                    sf.Position = soff
+                    data = sf.read_bytes(ssize)
+                elif hasattr(sf, "save"):
+                    data = sf.save()[soff : soff + ssize]
+        if not data or vcount <= 0:
+            return {"vcount": vcount, "subs": len(subs), "stream": False}
+
+        chans = getattr(vd, "m_Channels", [])
+        streams = getattr(vd, "m_Streams", [])
+        stride = int(getattr(streams[0], "stride", 0)) if streams else 0
+        if stride <= 0:
+            fsz = {0: 4, 1: 2, 2: 1, 3: 1, 4: 2, 5: 2, 6: 1, 7: 1, 8: 2, 9: 2, 10: 4, 11: 4}
+            stride = max(
+                (getattr(c, "offset", 0) + (getattr(c, "dimension", 0) & 0xF) * fsz.get(getattr(c, "format", 0), 4))
+                for c in chans
+                if (getattr(c, "dimension", 0) & 0xF) > 0 and getattr(c, "stream", 0) == 0
+            )
+        pos_off = getattr(chans[0], "offset", 0) if chans else 0
+        uv_ch = chans[4] if len(chans) > 4 and (getattr(chans[4], "dimension", 0) & 0xF) >= 2 else None
+        mn = [1e9, 1e9, 1e9]
+        mx = [-1e9, -1e9, -1e9]
+        for vi in range(0, vcount, max(1, vcount // 200)):
+            if vi * stride + pos_off + 12 <= len(data):
+                x, y, z = struct.unpack_from("<fff", data, vi * stride + pos_off)
+                if x < mn[0]: mn[0] = x
+                if y < mn[1]: mn[1] = y
+                if z < mn[2]: mn[2] = z
+                if x > mx[0]: mx[0] = x
+                if y > mx[1]: mx[1] = y
+                if z > mx[2]: mx[2] = z
+        uvs = []
+        if uv_ch and getattr(uv_ch, "stream", 0) == 0:
+            uoff = getattr(uv_ch, "offset", 0)
+            ufmt = getattr(uv_ch, "format", 0)
+            if ufmt == 0:
+                for vi in range(0, vcount, max(1, vcount // 1200)):
+                    if vi * stride + uoff + 8 <= len(data):
+                        uvs.append(struct.unpack_from("<ff", data, vi * stride + uoff))
+            elif ufmt == 1:
+                for vi in range(0, vcount, max(1, vcount // 1200)):
+                    if vi * stride + uoff + 4 <= len(data):
+                        uvs.append(struct.unpack_from("<ee", data, vi * stride + uoff))
+        return {"vcount": vcount, "subs": len(subs), "mn": mn, "mx": mx, "uvs": uvs, "stream": True}
+    except Exception as e:
+        return {"err": str(e)}
 
 
 def main():
     out_dir = Path("inspect_v1_out")
-    tex_dir = out_dir / "tex_check2"
-    tex_dir.mkdir(parents=True, exist_ok=True)
+    char_dir = out_dir / "chars_and_uv"
+    extra_dir = out_dir / "extra_textures"
+    char_dir.mkdir(parents=True, exist_ok=True)
+    extra_dir.mkdir(parents=True, exist_ok=True)
     out = []
 
+    env_d = UnityPy.load("v1_data/data.unity3d")
+    sa0 = env_d.file.files.get("sharedassets0.assets")
     env = UnityPy.load("v1_data/datapack.unity3d")
     l1 = env.file.files.get("level1")
     sa1 = env.file.files.get("sharedassets1.assets")
 
-    # 1. Export remaining UI & GunShop & Chat & Wallpaper PNGs
-    for pid in (349, 387, 443, 445, 467, 592, 750, 884, 961, 978):
-        obj = sa1.objects.get(pid)
-        if obj and obj.type.name == "Texture2D":
-            d = read_safe(obj)
-            if d:
-                out.append(f"TEX sa1[{pid}] {d.m_Width}x{d.m_Height} fmt={d.m_TextureFormat} {d.m_Name!r}")
-                safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in d.m_Name)[:40]
-                d.image.save(tex_dir / f"sa1_{pid}_{safe}.png")
-
     gos = {pid: read_safe(o) for pid, o in l1.objects.items() if o.type.name == "GameObject"}
     tfs = {pid: read_safe(o) for pid, o in l1.objects.items() if o.type.name in ("Transform", "RectTransform")}
     go_to_tf = {getattr(getattr(tf, "m_GameObject", None), "path_id", 0): pid for pid, tf in tfs.items()}
+    tf_parent = {pid: getattr(getattr(tf, "m_Father", None), "path_id", 0) for pid, tf in tfs.items() if tf}
 
-    # 2. Check Collider mesh coordinate space for 3 City Buildings + Sheru Bhai Mansion mesh + Ground/Terrain height
-    out.append("\n=== COLLIDER & MANSION MESH SPACE CHECK ===")
-    for bpid in (6649, 5010, 10633, 17041):
-        go = gos.get(bpid)
-        tf = tfs.get(go_to_tf.get(bpid, 0))
-        if not go or not tf:
-            continue
-        p = tf.m_LocalPosition
-        out.append(f"GO {bpid} {go.m_Name!r} pos=({p.x:.1f},{p.y:.1f},{p.z:.1f})")
-        for co in get_comp_objs(go):
-            if co.type.name == "MeshFilter":
-                mp = getattr(read_safe(co), "m_Mesh", None)
-                mobj = deref_pptr(mp)
-                if mobj:
-                    out.append(f"  MeshFilter mesh={mobj.assets_file.name}[{mobj.path_id}] bbox={mesh_bbox(env, mobj)}")
-            elif co.type.name == "MeshRenderer":
-                sb = getattr(read_safe(co), "m_StaticBatchInfo", None)
-                if sb:
-                    out.append(f"  MeshRenderer sb=({getattr(sb,'firstSubMesh',0)}, {getattr(sb,'subMeshCount',0)})")
-        for ch in getattr(tf, "m_Children", [])[:4]:
+    def dump_children(gpid, label, limit=40):
+        out.append(f"\n=== {label} (go={gpid}) ===")
+        tf = tfs.get(go_to_tf.get(gpid, 0))
+        if not tf:
+            out.append("  not found")
+            return
+        for idx, ch in enumerate(getattr(tf, "m_Children", [])[:limit]):
             ctf = tfs.get(getattr(ch, "path_id", 0))
             if not ctf:
                 continue
             cgid = getattr(getattr(ctf, "m_GameObject", None), "path_id", 0)
             cgo = gos.get(cgid)
-            cp = ctf.m_LocalPosition
+            p = ctf.m_LocalPosition
+            comps = [c.type.name for c in get_comp_objs(cgo)]
+            extra = ""
             for co in get_comp_objs(cgo):
-                if co.type.name == "MeshCollider":
-                    mp = getattr(read_safe(co), "m_Mesh", None)
-                    mobj = deref_pptr(mp)
+                if co.type.name == "MeshFilter":
+                    mobj = deref_pptr(getattr(read_safe(co), "m_Mesh", None))
                     if mobj:
-                        out.append(f"  Child {cgo.m_Name!r} pos=({cp.x:.1f},{cp.y:.1f},{cp.z:.1f}) MeshCollider={mobj.assets_file.name}[{mobj.path_id}] bbox={mesh_bbox(env, mobj)}")
+                        mi = read_mesh_info(env, mobj)
+                        extra += f" mesh={mobj.assets_file.name}[{mobj.path_id}](vc={mi.get('vcount') if mi else '?'},mn={mi.get('mn') if mi else '?'})"
+                elif co.type.name == "MeshRenderer":
+                    sb = getattr(read_safe(co), "m_StaticBatchInfo", None)
+                    if sb:
+                        extra += f" sb=({getattr(sb,'firstSubMesh',0)},{getattr(sb,'subMeshCount',0)})"
+                elif co.type.name == "Terrain":
+                    td = deref_pptr(getattr(read_safe(co), "m_TerrainData", None))
+                    extra += f" TERRAIN({getattr(read_safe(td),'m_Name','?')})"
+            out.append(f"  [{idx}] go={cgid} {getattr(cgo,'m_Name','?')!r} act={getattr(cgo,'m_IsActive',None)} pos=({p.x:.1f},{p.y:.1f},{p.z:.1f}) comps={comps}{extra}")
 
-    # 3. Check Combined Mesh submesh vertex overlap & Mansion submesh refs
-    out.append("\n=== COMBINED MESH VERTEX OVERLAP & MANSION REF CHECK ===")
-    for mid in (7, 9, 10, 14, 26):
-        mobj = l1.objects.get(mid)
-        if not mobj:
+    # 1. Ground, Water, Fences & buildings, Roads sample, Traffic, NPC Spawners, Minimap Places
+    for gid, lbl, lim in [
+        (12312, "MAP GROUND", 40),
+        (12304, "MAP WATER", 20),
+        (12310, "MAP FENCES & BUILDINGS", 40),
+        (12305, "ROADS AND RAIL (first 25)", 25),
+        (3995, "MINIMAP PLACES", 35),
+        (16738, "AI CAR SPAWN TRAFFIC", 20),
+        (12558, "NPC MANAGER NEW", 20),
+        (7426, "CUSTOM NPC SPAWNER", 25),
+        (9252, "MOD NPC SPAWNER", 25),
+        (4464, "CUSTOM NPC TEMPLATES", 25),
+        (10858, "MAP AI", 25),
+        (8972, "TRAIN RAIL PATH", 20),
+    ]:
+        dump_children(gid, lbl, lim)
+
+    # Check if ANY TerrainData object exists in level1 or sa1
+    out.append("\n=== TERRAIN / SKYBOX / DIRECTIONAL LIGHT ===")
+    for afn, af in [("level1", l1), ("sa1", sa1)]:
+        for pid, o in af.objects.items():
+            if o.type.name in ("TerrainData", "Terrain", "RenderSettings", "Light"):
+                d = read_safe(o)
+                if o.type.name == "Light":
+                    gpid = getattr(getattr(d, "m_GameObject", None), "path_id", 0)
+                    c = getattr(d, "m_Color", None)
+                    cs = f"rgba({c.r:.2f},{c.g:.2f},{c.b:.2f},{c.a:.2f})" if c else ""
+                    out.append(f"  {afn}[{pid}] Light go={gpid}({getattr(gos.get(gpid),'m_Name','?')}) col={cs} int={getattr(d,'m_Intensity',None)}")
+                elif o.type.name == "RenderSettings":
+                    sky = deref_pptr(getattr(d, "m_SkyboxMaterial", None))
+                    sd = read_safe(sky) if sky else None
+                    out.append(f"  {afn}[{pid}] RenderSettings skybox={getattr(sd,'m_Name',None)!r} ambientMode={getattr(d,'m_AmbientMode',None)} fog={getattr(d,'m_Fog',None)}")
+                else:
+                    out.append(f"  {afn}[{pid}] {o.type.name} {getattr(d,'m_Name',None)!r}")
+
+    # 2. All SkinnedMeshRenderer characters & their Material -> Texture2D + UV overlay PNGs
+    out.append("\n=== CHARACTER SKINNED MESHES, MATERIALS & TEXTURES ===")
+    saved_tex = set()
+    for pid, o in l1.objects.items():
+        if o.type.name != "SkinnedMeshRenderer":
             continue
-        md = mobj.read()
-        subs = getattr(md, "m_SubMeshes", [])
-        ranges = [(getattr(s, "firstVertex", 0), getattr(s, "firstVertex", 0) + getattr(s, "vertexCount", 0)) for s in subs]
-        overlaps = 0
-        s_sorted = sorted(ranges)
-        for i in range(len(s_sorted) - 1):
-            if s_sorted[i][1] > s_sorted[i + 1][0]:
-                overlaps += 1
-        out.append(f"  Mesh {mid}: subs={len(subs)} vertex_overlaps={overlaps} m_IsReadable={getattr(md,'m_IsReadable',None)}")
-
-    # 4. Find Sheru Bhai Map ground/terrain/island meshes & road heights near Lake / North / East / South
-    out.append("\n=== SHERU BHAI MAP NON-ROAD OBJECTS ===")
-    t1652 = tfs.get(go_to_tf.get(1652, 0))
-    if t1652:
-        for ch in getattr(t1652, "m_Children", []):
-            ctf = tfs.get(getattr(ch, "path_id", 0))
-            if ctf:
-                cgid = getattr(getattr(ctf, "m_GameObject", None), "path_id", 0)
-                cgo = gos.get(cgid)
-                cp = ctf.m_LocalPosition
-                if cgo and "road" not in (cgo.m_Name or "").lower():
-                    out.append(f"  Map child go={cgid} {cgo.m_Name!r} pos=({cp.x:.1f},{cp.y:.1f},{cp.z:.1f}) comps={[c.type.name for c in get_comp_objs(cgo)]}")
-
-    # 5. Check road coordinates around New Garage (700, 336), Lion Lake, East Island, and Airport for flat relocation spots
-    out.append("\n=== ROAD BBOXES OUTSIDE DOWNTOWN FOR MANSION PLACEMENT ===")
-    t12305 = tfs.get(go_to_tf.get(12305, 0))
-    if t12305:
-        for ch in getattr(t12305, "m_Children", []):
-            ctf = tfs.get(getattr(ch, "path_id", 0))
-            if ctf:
-                cgid = getattr(getattr(ctf, "m_GameObject", None), "path_id", 0)
-                cgo = gos.get(cgid)
-                if cgo and any(k in cgo.m_Name.lower() for k in ("main", "highway", "street", "bridge")):
-                    for co in get_comp_objs(cgo):
-                        if co.type.name == "MeshFilter":
-                            mobj = deref_pptr(getattr(read_safe(co), "m_Mesh", None))
-                            if mobj:
-                                bb = mesh_bbox(env, mobj)
-                                if bb:
-                                    mn, mx, vc, _ = bb
-                                    out.append(f"  {cgo.m_Name!r}: x=[{mn[0]:.1f}..{mx[0]:.1f}] y=[{mn[1]:.1f}..{mx[1]:.1f}] z=[{mn[2]:.1f}..{mx[2]:.1f}]")
-
-    # 6. Check Chat / Talk Sprite usages in level1 MonoBehaviours (raw search for pid 1964, 2128, 2200, 2251, 2257)
-    out.append("\n=== GAMEOBJECTS USING TALK / CHAT / GUNSHOP SPRITES ===")
-    watch_sp = {1964: "Talk Badge", 2128: "Chat", 2200: "Talk Strip", 2251: "Talk Strip Soft", 2257: "GunShop"}
-    for pid, obj in l1.objects.items():
-        if obj.type.name != "MonoBehaviour":
+        d = read_safe(o)
+        if not d:
             continue
-        raw = obj.get_raw_data()
-        gpid = struct.unpack_from("<q", raw, 4)[0] if len(raw) >= 12 else 0  # m_GameObject fileID(4)+pathID(8) in 64-bit
-        for spid, sname in watch_sp.items():
-            if struct.pack("<q", spid) in raw:
-                go = gos.get(gpid)
-                out.append(f"  MB({pid}) go={gpid}({getattr(go,'m_Name','?')!r}) -> sa1.Sprite[{spid}] {sname!r}")
+        gpid = getattr(getattr(d, "m_GameObject", None), "path_id", 0)
+        go = gos.get(gpid)
+        gname = getattr(go, "m_Name", "?")
+        mobj = deref_pptr(getattr(d, "m_Mesh", None))
+        mi = read_mesh_info(env, mobj) if mobj else None
+        mats_info = []
+        for mp in getattr(d, "m_Materials", []):
+            mo = deref_pptr(mp)
+            md = read_safe(mo) if mo else None
+            if not md:
+                continue
+            texs = []
+            se = getattr(md, "m_SavedProperties", None)
+            if se:
+                for k, v in getattr(se, "m_TexEnvs", []):
+                    to = deref_pptr(getattr(v, "m_Texture", None))
+                    td = read_safe(to) if to else None
+                    if td and td.type.name == "Texture2D" or (to and td):
+                        tname = getattr(td, "m_Name", "?")
+                        afname = to.assets_file.name
+                        texs.append(f"{k}:{tname}({afname}[{to.path_id}],{getattr(td,'m_Width',0)}x{getattr(td,'m_Height',0)})")
+                        if to.path_id not in saved_tex and getattr(td, "m_Width", 0) >= 64:
+                            saved_tex.add(to.path_id)
+                            try:
+                                im = td.image.convert("RGBA")
+                                safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in tname)[:35]
+                                im.save(char_dir / f"{afname}_{to.path_id}_{safe}.png")
+                                # Also save UV dots preview if UVs available
+                                if mi and mi.get("uvs"):
+                                    ov = im.copy()
+                                    dr = ImageDraw.Draw(ov)
+                                    w, h = ov.size
+                                    for u, vv in mi["uvs"]:
+                                        px = int((u % 1.0) * w)
+                                        py = int((1.0 - (vv % 1.0)) * h)
+                                        dr.ellipse([px - 1, py - 1, px + 1, py + 1], fill=(0, 255, 128, 220))
+                                    ov.save(char_dir / f"UV_{afname}_{to.path_id}_{safe}.png")
+                            except Exception:
+                                pass
+            mats_info.append(f"{md.m_Name!r}{texs[:3]}")
+        # Parent name
+        tpid = go_to_tf.get(gpid, 0)
+        ptf = tfs.get(tf_parent.get(tpid, 0))
+        pname = getattr(gos.get(getattr(getattr(ptf, "m_GameObject", None), "path_id", 0)), "m_Name", "") if ptf else ""
+        out.append(f"  SMR go={gpid}({pname}/{gname}) mesh={getattr(read_safe(mobj),'m_Name','?') if mobj else '?'}(vc={mi.get('vcount') if mi else '?'},bones={len(getattr(d,'m_Bones',[]))}) mats={mats_info[:2]}")
 
-    (out_dir / "v1_deep4.txt").write_text("\n".join(out), encoding="utf-8")
-    print(f"Wrote v1_deep4.txt ({len(out)} lines)")
+    # 3. Export extra untouched world/TV/character/UI textures for Build 3 review
+    out.append("\n=== OTHER CUSTOMIZABLE TEXTURES (TV / CARS / SHOWROOM / STADIUM / CHARS / BANK / ROAD) ===")
+    for afn, af in [("sharedassets0.assets", sa0), ("sharedassets1.assets", sa1)]:
+        if not af:
+            continue
+        for pid, o in af.objects.items():
+            if o.type.name != "Texture2D":
+                continue
+            d = read_safe(o)
+            if not d:
+                continue
+            nl = (d.m_Name or "").lower()
+            if any(k in nl for k in ("neelami news", "bankcard", "chhotu", "panda", "tiger", "panther", "wolf", "fox", "elephant", "rhino", "sherni", "suit ", "dress up", "showroom", "stadium", "school_", "road", "jetski", "whats new", "car_", "g_wagon", "gwagon", "rolls")):
+                out.append(f"  {afn}[{pid}] {d.m_Width}x{d.m_Height} fmt={d.m_TextureFormat} {d.m_Name!r}")
+                if any(k in nl for k in ("suit white gold", "sherni_basecolor", "tiger_basecolor", "black panther", "panda", "chhotu sheru", "chhotu story 3", "bankcard", "neelami news - car", "neelami news - jet", "showroom_surfaces", "stadium_surfaces")):
+                    try:
+                        im = d.image.convert("RGBA")
+                        if max(im.size) > 512:
+                            im.thumbnail((512, 512))
+                        safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in d.m_Name)[:40]
+                        im.save(extra_dir / f"{afn}_{pid}_{safe}.png")
+                    except Exception:
+                        pass
+
+    (out_dir / "v1_deep_capabilities.txt").write_text("\n".join(out), encoding="utf-8")
+    print(f"Wrote v1_deep_capabilities.txt ({len(out)} lines)")
 
 
 if __name__ == "__main__":
