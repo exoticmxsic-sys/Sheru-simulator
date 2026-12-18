@@ -413,7 +413,7 @@ def patch_data_unity3d(data_path: Path, branding_dir: Path, dialogue_pack: dict)
                     mask_fn=lambda h, s, v: (h >= 15.0) & (h <= 65.0) & (s > 0.14)
                 )
                 # Sleek dark matte outer bezel instead of warm cream
-                arr = np.asarray(hp.convert("RGBA"), dtype=np.uint8)
+                arr = np.array(hp.convert("RGBA"), dtype=np.uint8, copy=True)
                 rgb = arr[..., :3]
                 is_cream = (rgb[..., 0] > 225) & (rgb[..., 1] > 218) & (rgb[..., 2] > 195) & (rgb[..., 2] < 245)
                 arr[is_cream, 0] = 240
