@@ -49,9 +49,12 @@ def read_mesh_stream_bounds(env, mobj):
         ssize = int(getattr(sd, "size", 0))
         sname = spath.split("/")[-1] if spath else ""
         sf = env.file.files.get(sname) or env.file.files.get(spath)
-        if sf and hasattr(sf, "Position"):
-            sf.Position = soff
-            data = sf.ReadBytes(ssize)
+        if sf:
+            if hasattr(sf, "read_bytes"):
+                sf.Position = soff
+                data = sf.read_bytes(ssize)
+            elif hasattr(sf, "save"):
+                data = sf.save()[soff : soff + ssize]
     chans = getattr(raw_vd, "m_Channels", [])
     c0 = chans[0]
     offset = getattr(c0, "offset", 0)
