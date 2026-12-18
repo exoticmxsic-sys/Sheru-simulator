@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Inspect Mesh m_StreamData (.resS) binary layout, exact vertex stride, Road/Ground AABBs & Y elevations,
-and NavMeshData in level1 so Build 5 relocates Sheru Bhai Mansion + shuffles City Buildings 100% flush & crash-free!
+"""Verify UnityPy level1.resS write/reload roundtrip AND inspect vertex AABBs of Mansion (Mesh[29],[21],[30])
+and City Buildings (Mesh[14],[10],[9],[26]) + Route/NavMesh objects around Old Mansion.
 """
 
 from __future__ import annotations
 
+import io
 import struct
 from pathlib import Path
 import UnityPy
@@ -17,94 +18,109 @@ def main():
 
     env = UnityPy.load("v1_data/datapack.unity3d")
     l1 = env.file.files.get("level1")
-    out.append(f"datapack internal files: {list(env.file.files.keys())}")
+    ress = env.file.files.get("level1.resS")
+    out.append(f"ress type={type(ress)} attrs={[a for a in dir(ress) if not a.startswith('__')]}")
+    if hasattr(ress, "stream"):
+        out.append(f"ress.stream type={type(ress.stream)}")
 
-    # Inspect Mesh stream data
-    for mpid in (14, 10, 9, 26, 29, 21, 25, 30, 12, 3):
-        mo = l1.objects.get(mpid)
-        if not mo:
-            continue
+    # Test how UnityPy reads & saves modified resS in memory
+    if hasattr(ress, "Length"):
+        ress.Position = 0
+        raw_bytes = bytearray(ress.read_bytes(ress.Length))
+    else:
+        raw_bytes = bytearray(ress)
+    orig_first4 = bytes(raw_bytes[:4])
+    # Flip 1 byte in test copy, assign to env.file.files["level1.resS"], save tiny or check how save() handles it
+    test_bytes = bytearray(raw_bytes)
+    test_bytes[0] ^= 0xFF
+    from UnityPy.streams import EndianBinaryReader
+    env.file.files["level1.resS"] = EndianBinaryReader(bytes(test_bytes), endian="<")
+    # Save l1/archive in memory to verify resS modification persists!
+    saved = env.file.save(packer="lz4")
+    env2 = UnityPy.load(saved)
+    ress2 = env2.file.files.get("level1.resS")
+    ress2.Position = 0
+    b2 = ress2.read_bytes(4)
+    out.append(f"resS roundtrip test: orig={orig_first4.hex()} modified_reloaded={b2.hex()} ok={b2[0] == (orig_first4[0] ^ 0xFF)}")
+
+    # Reload clean env for inspections
+    env = UnityPy.load("v1_data/datapack.unity3d")
+    l1 = env.file.files.get("level1")
+    ress = env.file.files.get("level1.resS")
+    ress.Position = 0
+    rb = ress.read_bytes(ress.Length)
+
+    gos = {pid: o.read() for pid, o in l1.objects.items() if o.type.name == "GameObject"}
+    tfs = {pid: o.read() for pid, o in l1.objects.items() if o.type.name in ("Transform", "RectTransform")}
+    go_to_tf = {}
+    tf_parent = {}
+    for pid, td in tfs.items():
+        gp = getattr(getattr(td, "m_GameObject", None), "path_id", 0)
+        if gp: go_to_tf[gp] = pid
+        tf_parent[pid] = getattr(getattr(td, "m_Father", None), "path_id", 0)
+
+    def wpos(tfp):
+        x = y = z = 0.0
+        cur = tfp
+        while cur and cur in tfs:
+            lp = tfs[cur].m_LocalPosition
+            x += lp.x; y += lp.y; z += lp.z
+            cur = tf_parent.get(cur, 0)
+        return (round(x, 2), round(y, 2), round(z, 2))
+
+    # Inspect vertex ranges & centers for top 25 City Buildings in Mesh[14] & Mesh[10]
+    for mpid in (14, 10):
+        mo = l1.objects[mpid]
         tt = mo.read_typetree()
-        vd = tt.get("m_VertexData", {})
-        sd = tt.get("m_StreamData", {})
-        vc = vd.get("m_VertexCount", 0)
-        sz = sd.get("size", 0)
-        stride = sz // vc if vc and sz else 0
-        out.append(f"Mesh[{mpid}] '{tt.get('m_Name')}' verts={vc} sd={sd} computed_stride={stride} rem={sz%vc if vc else -1}")
-        # Read actual stream bytes via path
-        spath = Path(sd.get("path", "")).name
-        if spath in env.file.files and vc and stride >= 12:
-            raw = env.file.files[spath]
-            # Check EndianReader / bytes
-            if hasattr(raw, "Length"):
-                raw.Position = int(sd.get("offset", 0))
-                chunk = raw.read_bytes(min(sz, stride * 5))
-            else:
-                off = int(sd.get("offset", 0))
-                chunk = bytes(raw)[off:off + min(sz, stride * 5)]
-            pts = [struct.unpack_from("<fff", chunk, i * stride) for i in range(min(3, len(chunk) // stride))]
-            out.append(f"  sample_xyz(0..2)={[(round(x,2), round(y,2), round(z,2)) for x,y,z in pts]}")
+        vd = tt["m_VertexData"]
+        sd = tt["m_StreamData"]
+        vc = vd["m_VertexCount"]
+        stride = sd["size"] // vc
+        off0 = sd["offset"]
+        subs = tt["m_SubMeshes"]
+        out.append(f"\nMesh[{mpid}] stride={stride} subs={len(subs)} sample centers vs Transform:")
+        # Map (firstSub, cnt) -> go
+        for pid, o in l1.objects.items():
+            if o.type.name != "MeshRenderer": continue
+            mrt = o.read_typetree()
+            gpid = mrt.get("m_GameObject", {}).get("m_PathID", 0)
+            go = gos.get(gpid)
+            if not go: continue
+            # check MF
+            m_ok = False
+            for cp in go.m_Component:
+                co = l1.objects.get(cp.component.path_id)
+                if co and co.type.name == "MeshFilter":
+                    mp = co.read_typetree().get("m_Mesh", {})
+                    if mp.get("m_FileID") == 0 and mp.get("m_PathID") == mpid:
+                        m_ok = True
+            if not m_ok: continue
+            sb = mrt.get("m_StaticBatchInfo", {})
+            fs, sc = sb.get("firstSubMesh", 0), sb.get("subMeshCount", 0)
+            if "City Building" in go.m_Name or "Curved Building" in go.m_Name or "Classic Building" in go.m_Name:
+                xs, ys, zs = [], [], []
+                for si in range(fs, fs + sc):
+                    fv = subs[si]["firstVertex"]
+                    cnt = subs[si]["vertexCount"]
+                    for vi in range(fv, fv + cnt, max(1, cnt // 20)):
+                        vx, vy, vz = struct.unpack_from("<fff", rb, off0 + vi * stride)
+                        xs.append(vx); ys.append(vy); zs.append(vz)
+                cx = (min(xs) + max(xs)) / 2
+                cy = min(ys)
+                cz = (min(zs) + max(zs)) / 2
+                out.append(f"  go={gpid:5d} '{go.m_Name:25s}' w={wpos(go_to_tf.get(gpid,0))} v_center=({cx:.1f}, minY={cy:.1f}, {cz:.1f}) ext=({(max(xs)-min(xs))/2:.1f}, {(max(ys)-min(ys))/2:.1f}, {(max(zs)-min(zs))/2:.1f}) sb={fs}/{sc}")
 
-    # Inspect Road & Ground submesh AABBs near flat city zones using Mesh[12], Mesh[26]
-    out.append("\n=== ROAD / GROUND VERTEX HEIGHTS FROM .resS ===")
-    pts = []
-    for mpid in (12, 26, 3, 19):
-        mo = l1.objects.get(mpid)
-        if not mo: continue
-        tt = mo.read_typetree()
-        vc = tt.get("m_VertexData", {}).get("m_VertexCount", 0)
-        sd = tt.get("m_StreamData", {})
-        sz = sd.get("size", 0)
-        stride = sz // vc if vc and sz else 0
-        spath = Path(sd.get("path", "")).name
-        if spath in env.file.files and vc and stride >= 12:
-            raw = env.file.files[spath]
-            if hasattr(raw, "Length"):
-                raw.Position = int(sd.get("offset", 0))
-                buf = raw.read_bytes(sz)
-            else:
-                off = int(sd.get("offset", 0))
-                buf = bytes(raw)[off:off + sz]
-            for vi in range(0, vc, 20):
-                x, y, z = struct.unpack_from("<fff", buf, vi * stride)
-                if -1200 <= x <= 1800 and -1200 <= z <= 1800 and -5 <= y <= 40:
-                    pts.append((x, y, z))
+    # Inspect Route / N4 / T7 parents near Old Mansion
+    out.append("\n=== ROUTE / WAYPOINT PARENTS NEAR OLD MANSION ===")
+    for nm in ("Route", "N4", "T7", "Giant Bodyguard", "Chhota Sheru", "Sherni", "Suit Machine", "Throne Sit", "Home TV", "Home Place"):
+        for gid, g in gos.items():
+            if g.m_Name == nm:
+                ptf = tf_parent.get(go_to_tf.get(gid, 0), 0)
+                pgo = getattr(getattr(tfs.get(ptf), "m_GameObject", None), "path_id", 0) if ptf in tfs else 0
+                out.append(f"  go={gid} '{nm}' par='{getattr(gos.get(pgo),'m_Name','ROOT')}' w={wpos(go_to_tf.get(gid,0))}")
 
-    zones = [
-        ("Old Mansion (1063,-13)", 1063, -13),
-        ("Downtown Plaza (920,-160)", 920, -160),
-        ("North City Park (880,140)", 880, 140),
-        ("North Mansion Coast (1160,160)", 1160, 160),
-        ("North-West Park (740,120)", 740, 120),
-        ("East Beachfront (1420,-80)", 1420, -80),
-        ("East Beach South (1420,-280)", 1420, -280),
-        ("West City Heights (580,-120)", 580, -120),
-        ("West Green Hill (520,160)", 520, 160),
-        ("South Coast Plaza (1220,-520)", 1220, -520),
-        ("Showroom (1172,-600)", 1172, -600),
-        ("Police Stn (545,-248)", 545, -248),
-        ("School (1073,-241)", 1073, -241),
-        ("Stadium (928,-755)", 928, -755),
-        ("Parliament Block (632,-476)", 632, -476),
-    ]
-    for nm, zx, zz in zones:
-        near = sorted(y for x, y, z in pts if abs(x - zx) <= 65 and abs(z - zz) <= 65)
-        if near:
-            out.append(f"  {nm:32s}: n={len(near):3d} y=[{near[0]:.2f} .. med={near[len(near)//2]:.2f} .. {near[-1]:.2f}]")
-        else:
-            out.append(f"  {nm:32s}: n=0")
-
-    # Check NavMeshData & asset types in level1
-    types = {}
-    for pid, o in l1.objects.items():
-        types[o.type.name] = types.get(o.type.name, 0) + 1
-    out.append("\nlevel1 NavMesh/Lighting/Terrain types:")
-    for k in sorted(types):
-        if any(w in k.lower() for w in ("nav", "occ", "terrain", "light", "mesh", "bundle", "static")):
-            out.append(f"  {k}: {types[k]}")
-
-    (out_dir / "b5_stream_audit.txt").write_text("\n".join(out), encoding="utf-8")
-    print(f"Wrote b5_stream_audit.txt ({len(out)} lines)")
+    (out_dir / "b5_resS_verify.txt").write_text("\n".join(out), encoding="utf-8")
+    print(f"Wrote b5_resS_verify.txt ({len(out)} lines)")
 
 
 if __name__ == "__main__":
