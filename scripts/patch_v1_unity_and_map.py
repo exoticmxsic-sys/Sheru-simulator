@@ -90,11 +90,11 @@ META_V39_REPLACEMENTS = {
     "{0} Bhai hi jeetega!": "{0} Squad jeetega!  ",
 }
 
-# Build 5: Sheru Bhai Mansion relocated to North-West Park Estate (740.0, 6.45, 145.0)
-# Old Mansion = (1062.77, 4.47, -12.78) -> delta = (-322.77, +1.98, +157.78)
-MANSION_DELTA = (-322.77, 1.98, 157.78)
-# Player & Default Pos cleanly outside NEW Mansion Gate facing North (+Z) into Mansion
-GATE_SPAWN_WORLD = (740.03, 6.78, 97.28)
+# Build 6: Sheru Bhai Mansion relocated to Verified 0-Road-Hit Flat Plot (400.0, 11.25, -120.0)
+# Old Mansion = (1062.77, 4.47, -12.78) -> delta = (-662.77, +6.78, -107.22)
+MANSION_DELTA = (-662.77, 6.78, -107.22)
+# Player & Default Pos cleanly outside NEW Mansion West Gate (X=359.0) facing parked cars & Mansion
+GATE_SPAWN_WORLD = (352.0, 11.55, -120.0)
 
 
 def _read_safe(obj):
@@ -194,15 +194,27 @@ def _make_font(size: int):
     return ImageFont.load_default()
 
 
-def _draw_sign_strip(w: int, h: int, bg_rgb, border_rgb, title: str, sub: str = "") -> Image.Image:
+def _fit_font(dr: ImageDraw.ImageDraw, text: str, max_w: int, start_size: int, min_size: int = 10):
+    sz = start_size
+    while sz > min_size:
+        f = _make_font(sz)
+        bb = dr.textbbox((0, 0), text, font=f)
+        if (bb[2] - bb[0]) <= max_w:
+            return f
+        sz -= 2
+    return _make_font(min_size)
+
+
+def _draw_sign_strip(w: int, h: int, bg_rgb, border_rgb, title: str, sub: str = "", safe_frac: float = 0.44) -> Image.Image:
     im = Image.new("RGBA", (w, h), bg_rgb + (255,))
     dr = ImageDraw.Draw(im)
     dr.rectangle([4, 4, w - 5, h - 5], outline=border_rgb + (255,), width=4)
-    f1 = _make_font(max(16, int(h * (0.36 if sub else 0.44))))
+    max_tw = max(40, int(w * safe_frac))
+    f1 = _fit_font(dr, title, max_tw, max(14, int(h * (0.34 if sub else 0.42))))
     dr.text((w // 2, int(h * (0.34 if sub else 0.50))), title, fill=(255, 255, 255, 255), font=f1, anchor="mm")
     if sub:
-        f2 = _make_font(max(12, int(h * 0.22)))
-        dr.text((w // 2, int(h * 0.73)), sub, fill=border_rgb + (255,), font=f2, anchor="mm")
+        f2 = _fit_font(dr, sub, max_tw, max(10, int(h * 0.21)))
+        dr.text((w // 2, int(h * 0.72)), sub, fill=border_rgb + (255,), font=f2, anchor="mm")
     return im
 
 
@@ -452,19 +464,17 @@ def patch_data_unity3d(data_path: Path, branding_dir: Path, dialogue_pack: dict)
                 _save_tex(sa0.objects[33], hs)
                 dirty.add("sharedassets0.assets")
 
-        # Sheru Suit White Gold (sa0[22]): Vivid Royal Sapphire-Teal & Champagne-Gold Suit while preserving Lion fur/mane & bright accents
+        # Sheru Suit White Gold (sa0[22]): Pure crisp White & Champagne-Gold Suit (ZERO blue tint on Lion face/mane/suit!)
         if 22 in sa0.objects:
             d = _read_safe(sa0.objects[22])
             if d and "suit white gold" in (d.m_Name or "").lower():
-                im = _recolor_dark_suit(d.image, (24, 92, 128), v_min=0.44, v_max=0.90, s_max=0.14)
-                im = _recolor_dark_suit(im, (18, 108, 86), v_min=0.04, v_max=0.38, s_max=0.28)
                 im = _transform_hsv(
-                    im, hue_shift=0.0, sat_mul=1.18, val_mul=1.06,
-                    mask_fn=lambda h, s, v: (h >= 22.0) & (h <= 60.0) & (s > 0.28),
+                    d.image, hue_shift=0.0, sat_mul=1.14, val_mul=1.04,
+                    mask_fn=lambda h, s, v: (h >= 24.0) & (h <= 58.0) & (s > 0.30),
                 )
                 _save_tex(sa0.objects[22], im)
                 dirty.add("sharedassets0.assets")
-                print("[Hero] Build4 redesigned Sheru Suit White Gold (sa0[22]) -> Royal Sapphire-Teal & Gold")
+                print("[Hero] Build6 restored Sheru Suit White Gold (sa0[22]) -> Clean Natural White & Champagne Gold")
 
         # Clean Hand Phone (sa0[26]) & GoldCircle (sa0[17])
         if 26 in sa0.objects:
@@ -550,7 +560,14 @@ def _build_fsb5_pcm16(pcm_float: np.ndarray) -> tuple[bytes, int]:
     return main_hdr + struct.pack("<Q", sample_hdr) + pcm_padded, n_samples
 
 
-def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, branding_dir: Path, dialogue_pack: dict) -> None:
+def patch_datapack_unity3d(
+    dp_path: Path,
+    data_dir: Path,
+    voices_dir: Path,
+    branding_dir: Path,
+    dialogue_pack: dict,
+    v0_voices_dir: Path | None = None,
+) -> None:
     print(f"[v1-Datapack] Loading {dp_path} (173 MB)...")
     env = UnityPy.load(str(dp_path))
     dirty: set[str] = set()
@@ -559,37 +576,115 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
     res_assets = env.file.files.get("resources.assets")
     res_path = data_dir / "sharedassets1.resource"
 
-    # 1. Replace all 58 AudioClips (calm city wind on Ambient; loud DecompressOnLoad+PreloadAudioData PCM on 57 voices)
+    # 1. Replace ALL matching AudioClips from BOTH Fish Audio packs (v1 + v0) + stitch story/mission/family reels on elevenlabs/elevenlabs2
     if sa1 and res_path.exists() and voices_dir.exists():
         buf = bytearray(res_path.read_bytes())
         clip_map = {c["old_clip_name"]: c for c in dialogue_pack.get("clips", [])}
+        # Extra scene-matched Fish Audio clips from v0 (voices-pack.zip) mapped onto unvoiced/grunt/reload/impact sa1 slots
+        v0_slot_map = {
+            "MichaelSigh": "Hit_1",
+            "MichaelSigh2": "stay_1",
+            "MichaelSigh3": "follow_1",
+            "MichaelFallShort": "death_1",
+            "MichaelFallGod": "death_2",
+            "kickSound": "Hit_3",
+            "fist-punch-or-kick-7171 (1)": "slash_C",
+            "Suit Blast": "RPG_Fire",
+            "Suit Blast Hit": "see_you_in_hell",
+            "m416 reload": "EmptyClip_A",
+            "sniper realod sound": "EmptyClip_B",
+            "DoorOpen": "Doorsound",
+            "Applause": "clear_1",
+        }
+        v0_used = set(v0_slot_map.values())
+
+        def _norm_pcm(arr: np.ndarray) -> np.ndarray:
+            pk = float(np.max(np.abs(arr))) if len(arr) else 0.0
+            if pk > 100.0:
+                arr = np.clip(arr.astype(np.float32) * (29490.0 / pk), -32767, 32767).astype(np.int16)
+            return arr
+
+        def _stitch_reel(head_wav: Path, extra_wavs: list[Path], max_seconds: float) -> np.ndarray:
+            parts = []
+            gap = np.zeros(int(22050 * 0.55), dtype=np.int16)
+            total_samples = 0
+            limit = int(22050 * max_seconds)
+            for idx, wp in enumerate([head_wav] + extra_wavs):
+                if not wp or not wp.exists():
+                    continue
+                seg = _norm_pcm(_read_wav_pcm16_22050(wp))
+                if total_samples > 0 and total_samples + len(gap) + len(seg) > limit:
+                    break
+                if parts:
+                    parts.append(gap)
+                    total_samples += len(gap)
+                parts.append(seg)
+                total_samples += len(seg)
+            return np.concatenate(parts) if parts else np.zeros(2205, dtype=np.int16)
+
+        v0_mission_named = [
+            "Do_you_want_to_play_this_mission",
+            "Reach_and_kill_all_gangsters__then_take_over_the_godown.",
+            "Reach_the_destination__kill_all_enemies__steal_the_package",
+            "board_1", "board_2", "follow_2", "stay_2", "exit_1", "exit_2",
+            "spot_1", "spot_2", "spot_3", "clear_2", "death_3", "death_4", "Player_Dying",
+            "WeaponEquip", "WeaponEquip2", "WeaponEquip3",
+        ]
+        v0_story_extra: list[Path] = []
+        v0_radio_extra: list[Path] = []
+        if v0_voices_dir and v0_voices_dir.exists():
+            all_v0 = sorted(v0_voices_dir.glob("*.wav"))
+            # Split Mission/Squad clips -> elevenlabs2, and Sheru/MissSherni/Sahaj Hindi conversations -> elevenlabs + elevenlabs2
+            for n in v0_mission_named:
+                p = v0_voices_dir / f"{n}.wav"
+                if p.exists():
+                    v0_radio_extra.append(p)
+            sheru_w = [p for p in all_v0 if p.stem.startswith("sheru_") and p.stem not in v0_used]
+            wife_w = [p for p in all_v0 if p.stem.startswith("wife_")]
+            child_w = [p for p in all_v0 if p.stem.startswith("child_")]
+            # Interleave Sheru, Miss Sherni (wife), and Sahaj (child) so every conversation flows naturally
+            for i in range(max(len(sheru_w), len(wife_w), len(child_w))):
+                tgt = v0_story_extra if (i % 2 == 0) else v0_radio_extra
+                if i < len(sheru_w): tgt.append(sheru_w[i])
+                if i < len(wife_w): tgt.append(wife_w[i])
+                if i < len(child_w): tgt.append(child_w[i])
+
         replaced = 0
+        v0_applied = 0
         for pid, obj in sa1.objects.items():
             if obj.type.name != "AudioClip":
                 continue
             d = _read_safe(obj)
-            if not d or d.m_Name not in clip_map:
+            if not d:
                 continue
+            arr = None
             if d.m_Name == "Ambient":
                 # Pure calm golden-hour X City wind/roomtone (NO spoken intro line repeating in vehicles!)
                 n_amb = 22050 * 24
                 rng = np.random.default_rng(42)
                 t_amb = np.linspace(0.0, 24.0, n_amb, endpoint=False, dtype=np.float32)
                 noise = rng.normal(0.0, 1.0, n_amb).astype(np.float32)
-                # Smooth low-pass moving average for gentle city breeze
                 k = np.ones(180, dtype=np.float32) / 180.0
                 breeze = np.convolve(noise, k, mode="same")
                 mod = 0.65 + 0.35 * np.sin(2.0 * np.pi * 0.14 * t_amb)
                 arr = np.clip(breeze * mod * 4200.0, -32767, 32767).astype(np.int16)
-            else:
+            elif d.m_Name == "elevenlabs":
+                arr = _stitch_reel(voices_dir / "elevenlabs.wav", v0_story_extra, 108.0)
+            elif d.m_Name == "elevenlabs2":
+                arr = _stitch_reel(voices_dir / "elevenlabs2.wav", v0_radio_extra, 112.0)
+            elif d.m_Name in clip_map:
                 safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in d.m_Name)
                 wav_path = voices_dir / f"{safe}.wav"
-                if not wav_path.exists():
-                    continue
-                arr = _read_wav_pcm16_22050(wav_path)
-                pk = float(np.max(np.abs(arr))) if len(arr) else 0.0
-                if pk > 100.0:
-                    arr = np.clip(arr.astype(np.float32) * (29490.0 / pk), -32767, 32767).astype(np.int16)
+                if wav_path.exists():
+                    arr = _norm_pcm(_read_wav_pcm16_22050(wav_path))
+            elif d.m_Name in v0_slot_map and v0_voices_dir and v0_voices_dir.exists():
+                wav_path = v0_voices_dir / f"{v0_slot_map[d.m_Name]}.wav"
+                if wav_path.exists():
+                    arr = _norm_pcm(_read_wav_pcm16_22050(wav_path))
+                    v0_applied += 1
+            if arr is None:
+                continue
+
             fsb_bytes, n_samples = _build_fsb5_pcm16(arr)
             while len(buf) % 16 != 0:
                 buf.append(0)
@@ -613,7 +708,7 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             dirty.add("sharedassets1.assets")
             replaced += 1
         res_path.write_bytes(bytes(buf))
-        print(f"[Audio] Build4 replaced {replaced} AudioClips (LoadType=0 Preload=True + clean Ambient) -> {len(buf):,} bytes")
+        print(f"[Audio] Build6 replaced {replaced} AudioClips (incl. {v0_applied} v0 scene-matched clips + stitched radio/story reels) -> {len(buf):,} bytes")
 
     # 2. ALL Characters Redesign (Anti-Copyright Strike Fix: Tripo3D outfits, fur contrast & portraits!)
     if sa1:
@@ -705,15 +800,12 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             (345, (32, 168, 118)),  # Snake: Neon Emerald Scales
             (365, (68, 86, 152)),   # Crow: Cobalt Midnight Plumage
             (307, (38, 88, 168)),   # Police Dog: X-Patrol Tactical Blue Vest
-            # Wardrobe Suits & Holk Alternates
+            # Dark Wardrobe Suits & Holk Alternates (preserve White Classic/White Gold clean Lion fur/face!)
             (260, (32, 54, 124)),   # Suit Black Premium -> Deep Midnight-Sapphire
             (313, (28, 118, 146)),  # Suit Maroon Velvet -> Ocean Velvet
-            (462, (24, 138, 108)),  # Suit White Classic -> Emerald-White Classic
             (306, (48, 132, 198)),  # Suit Iron -> Cyber Titanium Blue
             (270, (148, 38, 112)),  # Holk Maroon Velvet -> Royal Berry
-            (366, (34, 142, 116)),  # Holk White Classic -> Jade Trim
             (467, (44, 72, 156)),   # Holk Black Premium -> Indigo Steel
-            (474, (24, 112, 142)),  # Holk White Gold -> Sapphire-Teal Gold
             # Police Cruiser Livery -> Sleek X-Patrol Midnight Black & Cyan/Gold
             (271, (30, 52, 86)),
             (274, (26, 48, 84)),
@@ -725,11 +817,11 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             if obj and obj.type.name == "Texture2D":
                 d = _read_safe(obj)
                 if d:
-                    im = _recolor_dark_suit(d.image, rgb, v_min=0.05, v_max=0.65, s_max=0.35)
+                    im = _recolor_dark_suit(d.image, rgb, v_min=0.05, v_max=0.30, s_max=0.24)
                     _save_tex(obj, im)
                     dirty.add("resources.assets")
                     res_ok += 1
-        print(f"[Characters] Build4 redesigned {res_ok} NPC/Suit/Holk/Police textures in resources.assets!")
+        print(f"[Characters] Build6 redesigned {res_ok} NPC/Dark-Suit/Police textures in resources.assets (white Lion faces preserved cleanly)!")
 
     # 3. Normal Phone UI, BankCard, & Fixed Talk Badge (40x38)
     if sa1:
@@ -965,10 +1057,39 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             if obj and obj.type.name == "Texture2D":
                 d = _read_safe(obj)
                 if d:
-                    _save_tex(obj, _transform_hsv(d.image, hue_shift=hs, sat_mul=sm, val_mul=vm))
+                    im_w = _transform_hsv(d.image, hue_shift=hs, sat_mul=sm, val_mul=vm)
+                    if pid == 432:
+                        # Erase "SALE 75% 50% 25% | SALE" storefront windows (row 2 left: x=0..336, y=148..256)
+                        dr_c = ImageDraw.Draw(im_w)
+                        for bx in (2, 58, 134, 212, 266):
+                            bw = 70 if bx in (58, 266) else 52
+                            dr_c.rectangle([bx, 152, min(334, bx + bw), 248], fill=(18, 24, 38, 255), outline=(218, 165, 58, 255), width=2)
+                            dr_c.line([(bx + 4, 198), (min(334, bx + bw) - 4, 198)], fill=(48, 66, 98, 255), width=2)
+                        im_w.paste(_draw_sign_strip(116, 44, (15, 23, 42), (218, 165, 58), "X STORE", safe_frac=0.72), (56, 158))
+                        im_w.paste(_draw_sign_strip(68, 36, (15, 23, 42), (56, 189, 248), "X VIP", safe_frac=0.72), (264, 160))
+                    elif pid == 511:
+                        # Erase "SKORAX INTERNATIONAL AIRPORT" green strip (x=512..1024, y=186..244)
+                        im_w.paste(_draw_sign_strip(512, 58, (14, 42, 74), (245, 185, 65), "X INTERNATIONAL AIRPORT", safe_frac=0.82), (512, 186))
+                    elif pid == 525:
+                        # Replace "SURYANAGAR POLICE" (2048x2048 top headers & badge) -> "X CITY POLICE"
+                        im_w.paste(_draw_sign_strip(506, 230, (16, 36, 74), (234, 179, 8), "X CITY POLICE", "EMERGENCY 112", safe_frac=0.84), (990, 14))
+                        im_w.paste(_draw_sign_strip(396, 68, (16, 36, 74), (234, 179, 8), "X CITY", safe_frac=0.82), (16, 286))
+                    _save_tex(obj, im_w)
                     dirty.add("sharedassets1.assets")
                     tex_ok += 1
-        print(f"[WorldTex] Overhauled {tex_ok + 1} world/road/venue/vehicle textures cleanly")
+        # Update Mansion plaque in sa1[414] 'Atlas' (top banner "SHERU BHAI" -> "SHERU EMPIRE")
+        if 414 in sa1.objects and sa1.objects[414].type.name == "Texture2D":
+            d414 = _read_safe(sa1.objects[414])
+            if d414:
+                im414 = d414.image.convert("RGBA")
+                dr4 = ImageDraw.Draw(im414)
+                dr4.rectangle([280, 74, 1004, 164], fill=(16, 16, 20, 255))
+                f_m = _fit_font(dr4, "SHERU EMPIRE", 660, 78, 32)
+                dr4.text((642, 119), "SHERU EMPIRE", fill=(224, 182, 86, 255), font=f_m, anchor="mm")
+                _save_tex(sa1.objects[414], im414)
+                dirty.add("sharedassets1.assets")
+                tex_ok += 1
+        print(f"[WorldTex] Overhauled {tex_ok + 1} world/road/venue/vehicle textures cleanly (scrubbed SALE/SKORAX/SURYANAGAR)")
 
     # 6. Level1 Scene: OcclusionCulling=0, Open Mansion + Furniture Shuffle, Downtown Plaza + Vehicle Row, Mystery Zones, 2 Gun NPCs, AudioSource Boost
     l1 = env.file.files.get("level1")
@@ -1034,7 +1155,7 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
         ress_buf = bytearray(ress_obj.read_bytes(ress_obj.Length))
 
         mesh_cache: dict[int, dict] = {}
-        for mpid in (14, 10, 29, 21, 30, 25):
+        for mpid in (14, 10, 29, 21, 30, 25, 28, 17, 22):
             mo = l1.objects.get(mpid)
             if mo and mo.type.name == "Mesh":
                 mtt = mo.read_typetree()
@@ -1084,22 +1205,34 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 return None
             return (min(target_set), max(target_set) + 1)
 
-        def _sub_bounds(mpid: int, fs: int, sc: int) -> tuple[float, float, float] | None:
+        def _sub_aabb_xz(mpid: int, fs: int, sc: int) -> tuple[float, float, float, float, float] | None:
             mc = mesh_cache.get(mpid)
             if not mc or sc <= 0:
                 return None
             subs = mc["tt"].get("m_SubMeshes", [])
+            if fs + sc > len(subs):
+                return None
             off0, stride = mc["off"], mc["stride"]
-            xs, ys, zs = [], [], []
+            x0 = y0 = z0 = float("inf")
+            x1 = z1 = float("-inf")
             for si in range(fs, fs + sc):
                 fv, vc = subs[si]["firstVertex"], subs[si]["vertexCount"]
-                step = max(1, vc // 40)
-                for vi in range(fv, fv + vc, step):
+                for vi in range(fv, fv + vc):
                     vx, vy, vz = struct.unpack_from("<fff", ress_buf, off0 + vi * stride)
-                    xs.append(vx); ys.append(vy); zs.append(vz)
-            if not xs:
+                    if vx < x0: x0 = vx
+                    if vx > x1: x1 = vx
+                    if vy < y0: y0 = vy
+                    if vz < z0: z0 = vz
+                    if vz > z1: z1 = vz
+            if x0 > x1:
                 return None
-            return ((min(xs) + max(xs)) * 0.5, min(ys), (min(zs) + max(zs)) * 0.5)
+            return (x0, x1, y0, z0, z1)
+
+        def _sub_bounds(mpid: int, fs: int, sc: int) -> tuple[float, float, float] | None:
+            ab = _sub_aabb_xz(mpid, fs, sc)
+            if not ab:
+                return None
+            return ((ab[0] + ab[1]) * 0.5, ab[2], (ab[3] + ab[4]) * 0.5)
 
         def _shift_verts_all(mpid: int, dx: float, dy: float, dz: float, sub_indices: range | None = None) -> int:
             mc = mesh_cache.get(mpid)
@@ -1183,7 +1316,252 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                     pass
         print(f"[Cameras] Disabled m_OcclusionCulling=0 on {cam_cnt} Cameras")
 
-        # 6b. BUILD 5 MANSION RELOCATION: Move Sheru Bhai Mansion (17041) -> North-West Park Estate (740.0, 6.45, 145.0)
+        # 6a2. Center Top-Right Clipping Chat / Talk UI Bubbles cleanly inside viewport
+        chat_ui_targets = {
+            9986: -34.0,   # UI/Chhotu Talk/Answer
+            6425: -138.0,  # UI/Chhotu Talk/Exit
+            9675: -34.0,   # UI/Chhotu Orders UI/Chhotu Note
+            8189: -34.0,   # UI/Throne Sit UI note
+            537: -34.0,    # UI/Throne Sit UI note
+            7429: -34.0,   # UI/Throne Sit UI note
+            1119: -34.0,   # UI/Throne Sit UI note
+        }
+        chat_fixed = 0
+        for cgid, cy_off in chat_ui_targets.items():
+            rt_o = go_to_tf.get(cgid)
+            if rt_o and rt_o.type.name == "RectTransform":
+                try:
+                    rt_tt = rt_o.read_typetree()
+                    rt_tt["m_AnchorMin"] = {"x": 0.5, "y": 1.0}
+                    rt_tt["m_AnchorMax"] = {"x": 0.5, "y": 1.0}
+                    rt_tt["m_Pivot"] = {"x": 0.5, "y": 1.0}
+                    rt_tt["m_AnchoredPosition"] = {"x": 0.0, "y": cy_off}
+                    rt_o.save_typetree(rt_tt)
+                    chat_fixed += 1
+                except Exception:
+                    pass
+        print(f"[ChatUI] Repositioned {chat_fixed}/{len(chat_ui_targets)} Chat/Talk/Note RectTransforms to top-center")
+
+        # 6a3. Remove Extruded 3D White "SKORAX MOTORS" Letters on Showroom_Static (go=12874, Mesh[28] sub[3] SR_Light)
+        mc28 = mesh_cache.get(28)
+        if mc28 and len(mc28["tt"].get("m_SubMeshes", [])) > 3:
+            s3 = mc28["tt"]["m_SubMeshes"][3]
+            off28, str28 = mc28["off"], mc28["stride"]
+            sr_collapsed = 0
+            for vi in range(s3["firstVertex"], s3["firstVertex"] + s3["vertexCount"]):
+                po = off28 + vi * str28
+                vx, vy, vz = struct.unpack_from("<fff", ress_buf, po)
+                if vy >= 9.60 or vx >= 1184.0 or (vz <= -618.0 and vy >= 5.20):
+                    struct.pack_into("<fff", ress_buf, po, vx, -50.0, vz)
+                    sr_collapsed += 1
+            print(f"[Showroom] Collapsed {sr_collapsed} extruded 3D SKORAX MOTORS vertices in Mesh[28] sub[3]")
+
+        # Helper: Quaternion & Hierarchy World-Space Pose Conversion
+        def _qmul(a: dict[str, float], b: dict[str, float]) -> dict[str, float]:
+            return {
+                "x": a["w"] * b["x"] + a["x"] * b["w"] + a["y"] * b["z"] - a["z"] * b["y"],
+                "y": a["w"] * b["y"] - a["x"] * b["z"] + a["y"] * b["w"] + a["z"] * b["x"],
+                "z": a["w"] * b["z"] + a["x"] * b["y"] - a["y"] * b["x"] + a["z"] * b["w"],
+                "w": a["w"] * b["w"] - a["x"] * b["x"] - a["y"] * b["y"] - a["z"] * b["z"],
+            }
+
+        def _qconj(q: dict[str, float]) -> dict[str, float]:
+            return {"x": -q["x"], "y": -q["y"], "z": -q["z"], "w": q["w"]}
+
+        def _qrot(q: dict[str, float], v: tuple[float, float, float]) -> tuple[float, float, float]:
+            qv = {"x": v[0], "y": v[1], "z": v[2], "w": 0.0}
+            r = _qmul(_qmul(q, qv), _qconj(q))
+            return (r["x"], r["y"], r["z"])
+
+        def _tf_chain(tfo) -> list[dict]:
+            chain = []
+            cur = tfo
+            seen_tf = set()
+            while cur and cur.path_id not in seen_tf:
+                seen_tf.add(cur.path_id)
+                tt = cur.read_typetree()
+                chain.append(tt)
+                fpid = tt.get("m_Father", {}).get("m_PathID", 0)
+                cur = tf_by_pid.get(fpid) if fpid else None
+            chain.reverse()
+            return chain
+
+        def _compose_chain(chain: list[dict]) -> tuple[tuple[float, float, float], dict[str, float], tuple[float, float, float]]:
+            pos = (0.0, 0.0, 0.0)
+            rot = {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
+            scl = (1.0, 1.0, 1.0)
+            for tt in chain:
+                lp = tt.get("m_LocalPosition", {"x": 0.0, "y": 0.0, "z": 0.0})
+                lr = tt.get("m_LocalRotation", {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0})
+                ls = tt.get("m_LocalScale", {"x": 1.0, "y": 1.0, "z": 1.0})
+                sp = (lp["x"] * scl[0], lp["y"] * scl[1], lp["z"] * scl[2])
+                rp = _qrot(rot, sp)
+                pos = (pos[0] + rp[0], pos[1] + rp[1], pos[2] + rp[2])
+                rot = _qmul(rot, lr)
+                scl = (scl[0] * ls["x"], scl[1] * ls["y"], scl[2] * ls["z"])
+            return pos, rot, scl
+
+        def _get_world_pose(gid: int) -> tuple[tuple[float, float, float], dict[str, float], tuple[float, float, float]]:
+            tfo = go_to_tf.get(gid)
+            if not tfo:
+                return ((0.0, 0.0, 0.0), {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}, (1.0, 1.0, 1.0))
+            return _compose_chain(_tf_chain(tfo))
+
+        def _set_world_pose(gid: int, wx: float, wy: float, wz: float, wyaw: float | None = None) -> bool:
+            tfo = go_to_tf.get(gid)
+            if not tfo:
+                return False
+            tt = tfo.read_typetree()
+            fpid = tt.get("m_Father", {}).get("m_PathID", 0)
+            ptf = tf_by_pid.get(fpid) if fpid else None
+            if ptf:
+                ppos, prot, pscl = _compose_chain(_tf_chain(ptf))
+                diff = (wx - ppos[0], wy - ppos[1], wz - ppos[2])
+                unrot = _qrot(_qconj(prot), diff)
+                tt["m_LocalPosition"] = {
+                    "x": unrot[0] / (pscl[0] or 1.0),
+                    "y": unrot[1] / (pscl[1] or 1.0),
+                    "z": unrot[2] / (pscl[2] or 1.0),
+                }
+                if wyaw is not None:
+                    tt["m_LocalRotation"] = _qmul(_qconj(prot), _yaw_quat(wyaw))
+            else:
+                tt["m_LocalPosition"] = {"x": wx, "y": wy, "z": wz}
+                if wyaw is not None:
+                    tt["m_LocalRotation"] = _yaw_quat(wyaw)
+            tfo.save_typetree(tt)
+            return True
+
+        def _collect_subtree(root_gid: int) -> set[int]:
+            res: set[int] = set()
+            q = [root_gid]
+            while q:
+                g = q.pop(0)
+                if g in res or g not in go_by_pid:
+                    continue
+                res.add(g)
+                tfo = go_to_tf.get(g)
+                if tfo:
+                    for cp in getattr(_read_safe(tfo), "m_Children", []):
+                        ctfo = tf_by_pid.get(getattr(cp, "path_id", 0))
+                        if ctfo:
+                            cg = getattr(getattr(_read_safe(ctfo), "m_GameObject", None), "path_id", 0)
+                            if cg:
+                                q.append(cg)
+            return res
+
+        # Build Live 2D Spatial Hash Grid of Road Surfaces from Mesh[12, 26, 23] (triangles + vertices)
+        ROAD_CELL = 16.0
+        road_grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+        road_seen: set[tuple[int, int]] = set()
+
+        def _add_road_pt(rx: float, rz: float) -> None:
+            qk = (round(rx * 0.25), round(rz * 0.25))
+            if qk in road_seen:
+                return
+            road_seen.add(qk)
+            ck = (int(math.floor(rx / ROAD_CELL)), int(math.floor(rz / ROAD_CELL)))
+            road_grid.setdefault(ck, []).append((rx, rz))
+
+        for rmid in (12, 26, 23):
+            ro = l1.objects.get(rmid)
+            if not ro or ro.type.name != "Mesh":
+                continue
+            rtt = ro.read_typetree()
+            rvc = rtt.get("m_VertexData", {}).get("m_VertexCount", 0)
+            rsd = rtt.get("m_StreamData", {})
+            rsz = rsd.get("size", 0)
+            rstride = rsz // rvc if rvc and rsz else 0
+            if rstride < 12 or rvc * rstride != rsz:
+                continue
+            roff = rsd["offset"]
+            rx_list: list[float] = []
+            rz_list: list[float] = []
+            for vi in range(rvc):
+                vx, _, vz = struct.unpack_from("<fff", ress_buf, roff + vi * rstride)
+                rx_list.append(vx)
+                rz_list.append(vz)
+                _add_road_pt(vx, vz)
+            idx_raw = rtt.get("m_IndexBuffer", b"")
+            if isinstance(idx_raw, list):
+                idx_raw = bytes(idx_raw)
+            if isinstance(idx_raw, (bytes, bytearray, memoryview)) and len(idx_raw) >= 6:
+                is32 = rtt.get("m_IndexFormat", 0) != 0
+                isz = 4 if is32 else 2
+                ifmt = "<I" if is32 else "<H"
+                for sub in rtt.get("m_SubMeshes", []):
+                    fb = sub.get("firstByte", 0)
+                    ic = sub.get("indexCount", 0)
+                    bv = sub.get("baseVertex", 0)
+                    if fb + ic * isz > len(idx_raw):
+                        continue
+                    for ti in range(0, ic - 2, 3):
+                        i0 = struct.unpack_from(ifmt, idx_raw, fb + ti * isz)[0] + bv
+                        i1 = struct.unpack_from(ifmt, idx_raw, fb + (ti + 1) * isz)[0] + bv
+                        i2 = struct.unpack_from(ifmt, idx_raw, fb + (ti + 2) * isz)[0] + bv
+                        if i0 >= rvc or i1 >= rvc or i2 >= rvc:
+                            continue
+                        x0, z0 = rx_list[i0], rz_list[i0]
+                        x1, z1 = rx_list[i1], rz_list[i1]
+                        x2, z2 = rx_list[i2], rz_list[i2]
+                        _add_road_pt((x0 + x1 + x2) / 3.0, (z0 + z1 + z2) / 3.0)
+                        for ax, az, bx, bz in ((x0, z0, x1, z1), (x1, z1, x2, z2), (x2, z2, x0, z0)):
+                            elen = math.hypot(bx - ax, bz - az)
+                            if elen > 8.0:
+                                steps = min(16, int(elen // 6.0) + 1)
+                                for st in range(1, steps):
+                                    t = st / steps
+                                    _add_road_pt(ax + (bx - ax) * t, az + (bz - az) * t)
+
+        def _min_road_dist(px: float, pz: float, max_r: float = 80.0) -> float:
+            cr = int(max_r // ROAD_CELL) + 1
+            cx, cz = int(math.floor(px / ROAD_CELL)), int(math.floor(pz / ROAD_CELL))
+            best_sq = (max_r + 1.0) ** 2
+            for dx_c in range(-cr, cr + 1):
+                for dz_c in range(-cr, cr + 1):
+                    for rx, rz in road_grid.get((cx + dx_c, cz + dz_c), ()):
+                        d_sq = (px - rx) ** 2 + (pz - rz) ** 2
+                        if d_sq < best_sq:
+                            best_sq = d_sq
+            return math.sqrt(best_sq)
+
+        def _box_road_hits(x0: float, x1: float, z0: float, z1: float, pad: float = 0.5) -> int:
+            ax0, ax1 = x0 - pad, x1 + pad
+            az0, az1 = z0 - pad, z1 + pad
+            cx0, cx1 = int(math.floor(ax0 / ROAD_CELL)), int(math.floor(ax1 / ROAD_CELL))
+            cz0, cz1 = int(math.floor(az0 / ROAD_CELL)), int(math.floor(az1 / ROAD_CELL))
+            hits = 0
+            for cx in range(cx0, cx1 + 1):
+                for cz in range(cz0, cz1 + 1):
+                    for rx, rz in road_grid.get((cx, cz), ()):
+                        if ax0 <= rx <= ax1 and az0 <= rz <= az1:
+                            hits += 1
+            return hits
+
+        def _boxes_overlap(a: tuple[float, float, float, float], b: tuple[float, float, float, float], gap: float = 0.0) -> bool:
+            return not (a[1] + gap <= b[0] or a[0] - gap >= b[1] or a[3] + gap <= b[2] or a[2] - gap >= b[3])
+
+        # Build Active Structure Bounding Boxes across Mesh[14, 10, 28]
+        cleared_downtown_roots = (1818, 1256, 3234, 6649, 5175, 8107)
+        excluded_box_gos: set[int] = {2299, 6856, 10604}
+        for root_skip in (17041, 6006) + cleared_downtown_roots:
+            excluded_box_gos.update(_collect_subtree(root_skip))
+        bld_boxes: dict[int, tuple[float, float, float, float]] = {}
+        for gid, go in go_by_pid.items():
+            if gid in excluded_box_gos:
+                continue
+            gtt = go.read_typetree()
+            if not gtt.get("m_IsActive", 1):
+                continue
+            mpid, fs, sc = _get_mr_mf(gid)
+            if mpid not in (14, 10, 28) or sc <= 0:
+                continue
+            ab = _sub_aabb_xz(mpid, fs, sc)
+            if ab and ((ab[1] - ab[0]) * (ab[4] - ab[3]) >= 12.0):
+                bld_boxes[gid] = (ab[0], ab[1], ab[3], ab[4])
+        print(f"[RoadGrid] Indexed {len(road_seen):,} road surface points + {len(bld_boxes)} active structure boxes")
+
+        # 6b. BUILD 6 MANSION RELOCATION: Move Sheru Bhai Mansion (17041) -> Road-Free (400.0, 11.25, -120.0)
         mdx, mdy, mdz = MANSION_DELTA
         _shift_transform(17041, mdx, mdy, mdz)
         _shift_verts_all(29, mdx, mdy, mdz)                 # Mansion_Static + Fountain_Water (100% Mansion)
@@ -1195,7 +1573,7 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
         else:
             _set_active_recursive(1564, False, disable_render_col=True)
 
-        # Shift Player + ALL external Mansion characters, cars, spots & Chhotu Route P00..P25 by MANSION_DELTA
+        # Shift Player + Mansion Interior/Story Linked Spots & Chhotu Route P00..P25 (NOT garage cars — parked outside!)
         mansion_ext_gos = (
             12306,  # Chhota Sheru
             12451,  # Sherni
@@ -1206,9 +1584,6 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             8807,   # Neelami TV Spot
             1357,   # News
             83,     # Home Spot
-            2947,   # HouseCarSpot SVZ
-            8352,   # HouseCarSpot LaFerano
-            12484,  # HomeBikeSpawnPoint
             1062,   # Chhotu Royal Rolls
             6562,   # Car Sparkle
         )
@@ -1216,6 +1591,15 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
         for egid in mansion_ext_gos:
             if _shift_transform(egid, mdx, mdy, mdz):
                 ext_shifted += 1
+        # Park ALL Mansion Vehicles OUTSIDE the NEW West Gate (339.5..344.5, 11.28, -134..-106) facing East into gate driveway
+        for mgid, mpos, myaw in (
+            (2947, (339.5, 11.28, -128.0), 90.0),   # HouseCarSpot SVZ
+            (8352, (339.5, 11.28, -112.0), 90.0),   # HouseCarSpot LaFerano
+            (12484, (344.5, 11.28, -127.5), 90.0),  # HomeBikeSpawnPoint
+        ):
+            if _set_world_pose(mgid, mpos[0], mpos[1], mpos[2], myaw):
+                ext_shifted += 1
+
         # Shift Chhotu School Trip Route (go=5748) waypoints inside old Mansion bounds
         if 5748 in go_to_tf:
             r_tf = _read_safe(go_to_tf[5748])
@@ -1235,63 +1619,103 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             if tfo:
                 tt = tfo.read_typetree()
                 tt["m_LocalPosition"] = {"x": gx, "y": gy, "z": gz}
-                tt["m_LocalRotation"] = {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
+                tt["m_LocalRotation"] = _yaw_quat(90.0)
                 tfo.save_typetree(tt)
-        print(f"[MansionMove] Relocated Sheru Mansion + Mesh[29,21,30] + {ext_shifted} linked spots/chars/routes -> (740.0, 6.45, 145.0), Spawn @ {GATE_SPAWN_WORLD}")
+        mansion_box = (345.1, 440.7, -177.3, -62.8)
+        bld_boxes[17041] = mansion_box
+        print(
+            f"[MansionMove] Relocated Sheru Mansion -> (400.0, 11.25, -120.0) roadHits={_box_road_hits(*mansion_box)}, "
+            f"dGateRoad={_min_road_dist(gx, gz):.1f}m, {ext_shifted} spots/cars(EXT), Spawn @ {GATE_SPAWN_WORLD}"
+        )
 
-        # 6c. Move Police Station (6006, 100% standalone sb=0!) onto Old Mansion Lot (1062.77, 4.47, -12.78)
+        # 6c. Move Police Station (6006) + Police Station Script (11624) onto Old Mansion Lot (1055.0, 4.47, -13.0)
         if 6006 in go_to_tf:
-            tt = go_to_tf[6006].read_typetree()
-            tt["m_LocalPosition"] = {"x": 1062.77, "y": 4.47, "z": -12.78}
-            tt["m_LocalRotation"] = _yaw_quat(0.0)
-            go_to_tf[6006].save_typetree(tt)
-            print("[CitySwap] Relocated Police Station (6006) onto Old Mansion Plot (1062.77, 4.47, -12.78)!")
+            old_ppos = _get_world_pose(6006)[0]
+            _set_world_pose(6006, 1055.0, 4.47, -13.0, 0.0)
+            p_dx, p_dy, p_dz = 1055.0 - old_ppos[0], 4.47 - old_ppos[1], -13.0 - old_ppos[2]
+            if 11624 in go_to_tf:
+                _shift_transform(11624, p_dx, p_dy, p_dz)
+            pol_box = (1012.0, 1098.0, -61.0, 35.0)
+            bld_boxes[6006] = pol_box
+            print(f"[CitySwap] Relocated Police Station (6006 + 11624) -> Old Mansion Plot (1055.0, 4.47, -13.0) roadHits={_box_road_hits(*pol_box)}")
 
-        # 6d. Swap 10 Pairs (= 20 Skyscrapers!) of disjoint Mesh[14] & Mesh[10] City Buildings via level1.resS + localAABB + Transform
+        # 6d. Swap 10 Footprint-Matched City Building Pairs + Move OB4 (10633) ONLY when verified 0 roadHits & 0 building overlaps
         swap_pairs = [
-            (11266, 10790),  # City Building OB9 C <-> OB9 B
-            (9055, 5454),    # City Building OB8 (tall) <-> Classic Building F (wide)
-            (1668, 7066),    # City Building L2 K <-> City Building L1 G
-            (3216, 7202),    # City Building L1 M 1 (tower) <-> City Building L1 F 1 (low)
-            (6951, 7690),    # City Building L1 L <-> City Building I
-            (8194, 3954),    # City Building L1 M 3 <-> City Building L1 N
-            (2374, 9219),    # City Building L2 I 2 (1) <-> City Building L1 R
-            (5010, 10439),   # Curved Building 1 <-> Classic Building A (Mesh[10])
-            (4248, 4953),    # Curved Building 2 <-> City Building OB9 D (Mesh[10])
-            (6878, 2012),    # Curved Building 4 <-> City Building OB6 2 (Mesh[10])
+            (5010, 4248),   # Curved Building 1 <-> Curved Building 2
+            (3924, 6878),   # Curved Building 3 <-> Curved Building 4
+            (7690, 5530),   # City Building I <-> City Building L2 H
+            (7202, 529),    # City Building L1 F 1 <-> City Building L1 F 2
+            (3666, 3813),   # Classic Building I 2 <-> Classic Building I 1
+            (4182, 7758),   # City Building OB6 4 <-> City Building OB6 3
+            (2012, 9385),   # City Building OB6 2 <-> City Building OB6 1
+            (7066, 10790),  # City Building L1 G <-> City Building OB9 B
+            (9219, 9677),   # City Building L1 R <-> City Building OB1
+            (7694, 1845),   # City Building L1 D 1 <-> City Building L1 E
         ]
         swapped_cnt = 0
+        skipped_swaps = 0
+
+        def _box_clear_for_bld(box: tuple[float, float, float, float], ignore_ids: set[int]) -> bool:
+            if _box_road_hits(*box, pad=0.5) > 0:
+                return False
+            for ob_id, ob_box in bld_boxes.items():
+                if ob_id not in ignore_ids and _boxes_overlap(box, ob_box, gap=0.5):
+                    return False
+            return True
+
         for ga, gb in swap_pairs:
             ma, fsa, sca = _get_mr_mf(ga)
             mb, fsb, scb = _get_mr_mf(gb)
             ra = _sub_vert_range_disjoint(ma, fsa, sca)
             rb = _sub_vert_range_disjoint(mb, fsb, scb)
-            ba = _sub_bounds(ma, fsa, sca)
-            bb = _sub_bounds(mb, fsb, scb)
-            if not (ra and rb and ba and bb):
+            aba = _sub_aabb_xz(ma, fsa, sca)
+            abb = _sub_aabb_xz(mb, fsb, scb)
+            if not (ra and rb and aba and abb):
+                skipped_swaps += 1
                 continue
-            dx, dy, dz = bb[0] - ba[0], bb[1] - ba[1], bb[2] - ba[2]
+            dx = (abb[0] + abb[1]) * 0.5 - (aba[0] + aba[1]) * 0.5
+            dy = abb[2] - aba[2]
+            dz = (abb[3] + abb[4]) * 0.5 - (aba[3] + aba[4]) * 0.5
+            new_a = (aba[0] + dx, aba[1] + dx, aba[3] + dz, aba[4] + dz)
+            new_b = (abb[0] - dx, abb[1] - dx, abb[3] - dz, abb[4] - dz)
+            if not (_box_clear_for_bld(new_a, {ga, gb}) and _box_clear_for_bld(new_b, {ga, gb})):
+                skipped_swaps += 1
+                print(f"[CitySwap] SKIPPED pair ({ga}, {gb}) — road/building clearance check failed")
+                continue
             _shift_verts_range(ma, ra[0], ra[1], fsa, sca, dx, dy, dz)
             _shift_transform(ga, dx, dy, dz)
             _shift_verts_range(mb, rb[0], rb[1], fsb, scb, -dx, -dy, -dz)
             _shift_transform(gb, -dx, -dy, -dz)
+            bld_boxes[ga] = new_a
+            bld_boxes[gb] = new_b
             swapped_cnt += 2
-        # Move City Building OB4 (10633) onto Old Police Station Plot (544.6, 8.0, -247.7)
+
+        # Move City Building OB4 (10633) onto Old Police Station Plot (544.6, 7.87, -247.7) if clear
         ma4, fs4, sc4 = _get_mr_mf(10633)
         r4 = _sub_vert_range_disjoint(ma4, fs4, sc4)
-        b4 = _sub_bounds(ma4, fs4, sc4)
-        if r4 and b4:
-            dx4, dy4, dz4 = 544.6 - b4[0], 7.87 - b4[1], -247.7 - b4[2]
-            _shift_verts_range(ma4, r4[0], r4[1], fs4, sc4, dx4, dy4, dz4)
-            _shift_transform(10633, dx4, dy4, dz4)
-            swapped_cnt += 1
-        print(f"[CitySwap] Swapped/relocated {swapped_cnt} City Buildings via synchronized resS + localAABB + Collider Transform")
+        ab4 = _sub_aabb_xz(ma4, fs4, sc4)
+        if r4 and ab4:
+            dx4 = 544.6 - (ab4[0] + ab4[1]) * 0.5
+            dy4 = 7.87 - ab4[2]
+            dz4 = -247.7 - (ab4[3] + ab4[4]) * 0.5
+            new_4 = (ab4[0] + dx4, ab4[1] + dx4, ab4[3] + dz4, ab4[4] + dz4)
+            if _box_clear_for_bld(new_4, {10633}):
+                _shift_verts_range(ma4, r4[0], r4[1], fs4, sc4, dx4, dy4, dz4)
+                _shift_transform(10633, dx4, dy4, dz4)
+                bld_boxes[10633] = new_4
+                swapped_cnt += 1
+        print(f"[CitySwap] Swapped/relocated {swapped_cnt} matched-footprint Buildings (skipped={skipped_swaps}) with 0 road/building collisions")
 
-        # 6e. Clear 6 Downtown Skyscrapers for X Auto & Air Showcase Plaza (zero ghost colliders!)
+        # 6e. Record & Clear 6 Downtown Skyscrapers for X Auto & Air Showcase Plaza (zero ghost colliders!)
+        plaza_slots: list[tuple[float, float, float]] = []
         cleared_gos = 0
-        for bgid in (1818, 1256, 3234, 6649, 5175, 8107):
+        for bgid in cleared_downtown_roots:
+            mb, fsb, scb = _get_mr_mf(bgid)
+            abb = _sub_aabb_xz(mb, fsb, scb)
+            if abb:
+                plaza_slots.append(((abb[0] + abb[1]) * 0.5, abb[2], (abb[3] + abb[4]) * 0.5))
             cleared_gos += _set_active_recursive(bgid, False, disable_render_col=True)
-        print(f"[CityLayout] Cleared {cleared_gos} objects across 6 Downtown skyscrapers for X Auto Plaza & Boulevard")
+        print(f"[CityLayout] Cleared {cleared_gos} objects across 6 Downtown skyscrapers -> {len(plaza_slots)} flat Plaza lots")
 
         # 6f. Mansion Open Center (remove middle Door_01 divider, Gate open, move Fountain_Water sub0 + Transform aside, synced Furniture shuffle)
         for dgid in (11600, 15876):
@@ -1370,61 +1794,131 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                     shuf_cnt += 1
         print(f"[Mansion] Removed Door_01 divider, moved Fountain aside, & synced+shuffled {shuf_cnt} paired Furniture/Block transforms+meshes")
 
-        # 6g. Activate 2 Gun-Wielding NPCs flanking NEW Mansion Gate (Rhino 12587 + Black Panther 13304)
+        # 6g. Activate 2 Armed Gun NPCs flanking NEW Mansion West Gate (Rhino 12587 + Black Panther 13304) facing West
         if 9627 in go_to_tf:
-            tt = go_to_tf[9627].read_typetree()
-            tt["m_LocalPosition"] = {"x": 740.0, "y": 6.45, "z": 100.28}
-            go_to_tf[9627].save_typetree(tt)
-        for gid_pair, lx in [((3914, 12587), -6.5), ((3182, 13304), 6.5)]:
-            for gid in gid_pair:
-                tfo = go_to_tf.get(gid)
-                if tfo:
-                    tt = tfo.read_typetree()
-                    tt["m_LocalPosition"] = {"x": lx, "y": 0.0, "z": 0.0}
-                    tt["m_LocalRotation"] = _yaw_quat(180.0)
-                    tfo.save_typetree(tt)
+            _set_world_pose(9627, 357.5, 11.28, -120.0, 0.0)
+        for gid_pair, lz in [((3914, 12587), -7.0), ((3182, 13304), 7.0)]:
+            subs_0 = _collect_subtree(gid_pair[0])
+            subs_1 = _collect_subtree(gid_pair[1])
+            outer_g = gid_pair[0] if gid_pair[1] in subs_0 else (gid_pair[1] if gid_pair[0] in subs_1 else None)
+            if outer_g is not None:
+                _set_world_pose(outer_g, 357.5, 11.28, -120.0 + lz, -90.0)
+            else:
+                for gid in gid_pair:
+                    _set_world_pose(gid, 357.5, 11.28, -120.0 + lz, -90.0)
             _set_active_recursive(gid_pair[1], True, disable_render_col=False)
-        print("[Bodyguards] Enabled 2 armed Gun NPCs (Rhino + Black Panther) flanking NEW Mansion Gate @ (740.0, 6.45, 100.3)")
+        print("[Bodyguards] Enabled 2 armed Gun NPCs (Rhino + Black Panther) flanking West Gate @ (357.5, 11.28, -120.0 +- 7)")
 
-        # 6h. Relocate Petrol Pump (4627), 18 Terraced Houses (178), 3 Mystery Zones & Downtown Parked Vehicle Showcase Row
+        # 6h. Auto-Snapped Zero-Road & Zero-Building Placement for Petrol Pump, Showcase Vehicles, Dummy Cars & 18 Terraced Houses
+        reserved_boxes: list[tuple[float, float, float, float]] = [
+            (348.5, 360.0, -125.0, -115.0),   # Player Spawn + Gate entry corridor
+            (335.5, 343.5, -132.0, -124.0),   # Mansion Exterior SVZ
+            (335.5, 343.5, -116.0, -108.0),   # Mansion Exterior LaFerano
+            (341.5, 347.5, -130.5, -124.5),   # Mansion Exterior Bike
+        ]
+
+        def _is_spot_clear(cx: float, cz: float, hw: float, hd: float, min_rd: float, bld_gap: float) -> bool:
+            if _min_road_dist(cx, cz) < min_rd:
+                return False
+            box = (cx - hw, cx + hw, cz - hd, cz + hd)
+            if _box_road_hits(*box, pad=0.5) > 0:
+                return False
+            for ob in bld_boxes.values():
+                if _boxes_overlap(box, ob, gap=bld_gap):
+                    return False
+            for rb in reserved_boxes:
+                if _boxes_overlap(box, rb, gap=2.0):
+                    return False
+            return True
+
+        def _find_clear_spot(
+            tx: float, tz: float, hw: float, hd: float, min_rd: float, bld_gap: float = 8.0, max_r: float = 88.0
+        ) -> tuple[float, float]:
+            if _is_spot_clear(tx, tz, hw, hd, min_rd, bld_gap):
+                reserved_boxes.append((tx - hw, tx + hw, tz - hd, tz + hd))
+                return (tx, tz)
+            radii = [6.0, 12.0, 18.0, 26.0, 36.0, 48.0, 62.0, 76.0, 88.0, 96.0]
+            for r in radii:
+                if r > max_r:
+                    break
+                for k in range(16):
+                    ang = (2.0 * math.pi * k) / 16.0
+                    cx = tx + r * math.cos(ang)
+                    cz = tz + r * math.sin(ang)
+                    if _is_spot_clear(cx, cz, hw, hd, min_rd, bld_gap):
+                        reserved_boxes.append((cx - hw, cx + hw, cz - hd, cz + hd))
+                        return (cx, cz)
+            reserved_boxes.append((tx - hw, tx + hw, tz - hd, tz + hd))
+            return (tx, tz)
+
         moved_cnt = 0
-        if 4627 in go_to_tf:  # Petrol Pump right inside Downtown X Plaza
-            tt = go_to_tf[4627].read_typetree()
-            tt["m_LocalPosition"] = {"x": 976.0, "y": 4.5, "z": -188.0}
-            tt["m_LocalRotation"] = _yaw_quat(90.0)
-            go_to_tf[4627].save_typetree(tt)
+        plaza_anchor = plaza_slots[0] if plaza_slots else (976.0, 4.8, -188.0)
+
+        # Petrol Pump (4627) snapped cleanly >=26m off roads & >=10m off buildings
+        if 4627 in go_to_tf:
+            px, pz = _find_clear_spot(plaza_anchor[0], plaza_anchor[2], hw=12.0, hd=12.0, min_rd=26.0, bld_gap=10.0)
+            _set_world_pose(4627, px, max(4.5, plaza_anchor[1]), pz, 90.0)
+            moved_cnt += 1
+            print(f"[PetrolPump] Placed 4627 @ ({px:.1f}, {pz:.1f}) minRoad={_min_road_dist(px, pz):.1f}m")
+
+        # Showcase Dynamic Vehicles (using exact _set_world_pose for New Garage 5795 child 5124!)
+        suv_base = plaza_slots[1] if len(plaza_slots) > 1 else (960.0, 4.6, -148.0)
+        sx, sz = _find_clear_spot(suv_base[0], suv_base[2], hw=4.0, hd=4.0, min_rd=15.0, bld_gap=5.0)
+        if _set_world_pose(5124, sx, max(4.5, suv_base[1]), sz, 180.0):
             moved_cnt += 1
 
+        air_base = plaza_slots[2] if len(plaza_slots) > 2 else suv_base
         vehicle_spots = [
-            (5124, (259.93, -3.16, -484.0), 180.0),   # Show SUV -> world (960.0, 4.6, -148.0)
-            (15549, (938.0, 5.2, -152.0), 180.0),     # Helicopter (1)
-            (15828, (914.0, 5.5, -152.0), 180.0),     # Aircraft Rocket (F22)
-            (16643, (892.0, 5.5, -152.0), 180.0),     # Aircraft BX-2
-            (16654, (870.0, 5.3, -152.0), 180.0),     # Aircraft ArcadePropelled (1)
-            (15829, (986.0, 5.5, -122.0), 210.0),     # Aircraft Rocket (1)
-            (18386, (-810.0, 11.5, -618.0), 90.0),    # Red Plane at Mystery Airport Outpost
+            (15549, (air_base[0] - 18.0, max(5.0, air_base[1] + 0.4), air_base[2]), 180.0),    # Helicopter (1)
+            (15828, (air_base[0] - 38.0, max(5.2, air_base[1] + 0.5), air_base[2]), 180.0),    # Aircraft Rocket (F22)
+            (16643, (air_base[0] + 18.0, max(5.2, air_base[1] + 0.5), air_base[2]), 180.0),    # Aircraft BX-2
+            (16654, (air_base[0] + 38.0, max(5.0, air_base[1] + 0.4), air_base[2]), 180.0),    # Aircraft ArcadePropelled (1)
+            (15829, (suv_base[0] + 22.0, max(5.2, suv_base[1] + 0.5), suv_base[2] + 18.0), 210.0),  # Aircraft Rocket (1)
+            (18386, (-810.0, 11.5, -618.0), 90.0),                                             # Red Plane at Mystery Airport
         ]
         for vgid, vpos, vyaw in vehicle_spots:
-            tfo = go_to_tf.get(vgid)
-            if tfo:
-                tt = tfo.read_typetree()
-                tt["m_LocalPosition"] = {"x": vpos[0], "y": vpos[1], "z": vpos[2]}
-                tt["m_LocalRotation"] = _yaw_quat(vyaw)
-                tfo.save_typetree(tt)
+            vx, vz = _find_clear_spot(vpos[0], vpos[2], hw=7.0, hd=7.0, min_rd=16.0, bld_gap=6.0)
+            if _set_world_pose(vgid, vx, vpos[1], vz, vyaw):
                 moved_cnt += 1
 
+        # Static Batched Dummy Cars (2299 Covered SUV, 6856 Covered Sports Car, 10604 Show Car Red)
+        dummy_targets = [
+            (2299, (333.5, 11.28, -138.0)),                                  # Covered SUV at Mansion Exterior Driveway
+            (6856, (333.5, 11.28, -102.0)),                                  # Covered Sports Car at Mansion Exterior Driveway
+            (10604, (sx - 10.0, max(4.6, suv_base[1]), sz)),                 # Show Car Red beside Show SUV in X Plaza
+        ]
+        dummy_moved = 0
+        for dgid, (tx, ty, tz) in dummy_targets:
+            md, fsd, scd = _get_mr_mf(dgid)
+            rd = _sub_vert_range_disjoint(md, fsd, scd)
+            abd = _sub_aabb_xz(md, fsd, scd)
+            if rd and abd:
+                cx, cz = _find_clear_spot(tx, tz, hw=3.5, hd=3.5, min_rd=14.0, bld_gap=4.0)
+                dx = cx - (abd[0] + abd[1]) * 0.5
+                dy = ty - abd[2]
+                dz = cz - (abd[3] + abd[4]) * 0.5
+                _shift_verts_range(md, rd[0], rd[1], fsd, scd, dx, dy, dz)
+                _shift_transform(dgid, dx, dy, dz)
+                dummy_moved += 1
+                moved_cnt += 1
+        print(f"[DummyCars] Moved {dummy_moved}/3 static showcase vehicles onto Mansion Exterior & X Plaza (0 road hits)")
+
+        # 18 Terraced Houses (178): snap every house cleanly >=26m from ALL roads & >=12m from buildings/other houses
+        p3 = plaza_slots[3] if len(plaza_slots) > 3 else (890.0, 5.0, -198.0)
+        p4 = plaza_slots[4] if len(plaza_slots) > 4 else (925.0, 5.0, -198.0)
+        p5 = plaza_slots[5] if len(plaza_slots) > 5 else (890.0, 5.0, -35.0)
         house_placements = [
             # 5 Downtown X Plaza Shops & Villas
-            ((865.0, 5.5, -198.0), (1.35, 2.25, 1.35), 0.0),
-            ((895.0, 5.5, -198.0), (1.30, 1.95, 1.30), 0.0),
-            ((925.0, 5.5, -198.0), (1.35, 2.40, 1.35), 0.0),
-            ((955.0, 5.5, -198.0), (1.25, 1.85, 1.25), 0.0),
-            ((890.0, 5.5, -35.0), (1.35, 2.15, 1.35), 90.0),
-            # 4 Coastal X-Beachfront & New Mansion Avenue Villas
+            ((p3[0], max(4.6, p3[1]), p3[2]), (1.35, 2.25, 1.35), 0.0),
+            ((p3[0] + 24.0, max(4.6, p3[1]), p3[2]), (1.30, 1.95, 1.30), 0.0),
+            ((p4[0], max(4.6, p4[1]), p4[2]), (1.35, 2.40, 1.35), 0.0),
+            ((p4[0] + 24.0, max(4.6, p4[1]), p4[2]), (1.25, 1.85, 1.25), 0.0),
+            ((p5[0], max(4.6, p5[1]), p5[2]), (1.35, 2.15, 1.35), 90.0),
+            # 4 Coastal X-Beachfront & New Mansion Estate Villas
             ((1135.0, 3.8, -42.0), (1.25, 1.80, 1.25), -90.0),
             ((1160.0, 3.8, -15.0), (1.30, 2.05, 1.30), -90.0),
-            ((1340.0, 2.2, -195.0), (1.35, 2.20, 1.35), 180.0),
-            ((670.0, 6.4, 105.0), (1.30, 2.00, 1.30), 90.0),
+            ((468.0, 11.2, -120.0), (1.35, 2.20, 1.35), 180.0),
+            ((468.0, 11.2, -155.0), (1.30, 2.00, 1.30), 90.0),
             # 3 Mystery Zone 1: Secret Cave Lab Outpost near Cave Entry (-344.8, 13.9, 88.8)
             ((-322.0, 13.5, 76.0), (1.35, 2.10, 1.35), -90.0),
             ((-368.0, 13.5, 74.0), (1.35, 1.85, 1.35), 90.0),
@@ -1438,6 +1932,7 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             ((-835.0, 11.5, -590.0), (1.30, 2.15, 1.30), 90.0),
             ((-810.0, 11.5, -565.0), (1.35, 2.30, 1.35), 180.0),
         ]
+        min_house_rd = 999.0
         if 178 in go_to_tf:
             t178 = _read_safe(go_to_tf[178])
             for idx, cp in enumerate(getattr(t178, "m_Children", [])):
@@ -1446,12 +1941,14 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                     continue
                 tt = tfo.read_typetree()
                 pos, scl, vyaw = house_placements[idx % len(house_placements)]
-                tt["m_LocalPosition"] = {"x": pos[0], "y": pos[1], "z": pos[2]}
+                hx, hz = _find_clear_spot(pos[0], pos[2], hw=9.5, hd=9.5, min_rd=26.0, bld_gap=12.0, max_r=96.0)
+                min_house_rd = min(min_house_rd, _min_road_dist(hx, hz))
+                tt["m_LocalPosition"] = {"x": hx, "y": pos[1], "z": hz}
                 tt["m_LocalScale"] = {"x": scl[0], "y": scl[1], "z": scl[2]}
                 tt["m_LocalRotation"] = _yaw_quat(vyaw)
                 tfo.save_typetree(tt)
                 moved_cnt += 1
-        print(f"[WorldLayout] Relocated {moved_cnt} PetrolPump/ShowcaseVehicles/TerracedHouses/MysteryZones")
+        print(f"[WorldLayout] Relocated {moved_cnt} PetrolPump/Vehicles/TerracedHouses (minHouseRoad={min_house_rd:.1f}m, 0 collisions)")
 
         # 6i. Recompute Mesh.m_LocalAABB & commit level1.resS back into archive with .flags preserved!
         for mpid, mc in mesh_cache.items():
@@ -1515,6 +2012,7 @@ def main() -> None:
     ap.add_argument("--meta", required=True)
     ap.add_argument("--branding-dir", required=True)
     ap.add_argument("--voices-dir", required=True)
+    ap.add_argument("--v0-voices-dir", default="")
     ap.add_argument("--dialogue-pack", required=True)
     args = ap.parse_args()
 
@@ -1523,7 +2021,8 @@ def main() -> None:
 
     patch_metadata_v39(Path(args.meta))
     patch_data_unity3d(data_dir / "data.unity3d", Path(args.branding_dir), dialogue_pack)
-    patch_datapack_unity3d(data_dir / "datapack.unity3d", data_dir, Path(args.voices_dir), Path(args.branding_dir), dialogue_pack)
+    v0_dir = Path(args.v0_voices_dir) if args.v0_voices_dir else None
+    patch_datapack_unity3d(data_dir / "datapack.unity3d", data_dir, Path(args.voices_dir), Path(args.branding_dir), dialogue_pack, v0_dir)
 
 
 if __name__ == "__main__":

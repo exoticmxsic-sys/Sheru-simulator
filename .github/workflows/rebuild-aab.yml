@@ -57,13 +57,13 @@ jobs:
           "$AAPT2_BIN" version
           echo "ANDROID_JAR=$ANDROID_JAR"
 
-      - name: Download v1-next-apks split APKs & Fish Audio voice pack
+      - name: Download v1-next-apks & v0 Fish Audio voice packs
         env:
           GH_TOKEN: ${{ secrets.GH_PAT_TOKEN }}
           TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          mkdir -p input assets_voices_v1 v1_data v1_streaming
+          mkdir -p input assets_voices_v1 assets_voices_v0 v1_data v1_streaming
           gh release download "$TAG" \
             --pattern "base.apk" \
             --pattern "split_config.arm64_v8a.apk" \
@@ -72,7 +72,11 @@ jobs:
             --pattern "split_UnityStreamingAssetsPack.apk" \
             --pattern "voices-pack-v1.zip" \
             --dir input
+          gh release download "v0-source-apks" \
+            --pattern "voices-pack.zip" \
+            --dir input
           unzip -q input/voices-pack-v1.zip -d assets_voices_v1
+          unzip -q input/voices-pack.zip -d assets_voices_v0
           ls -lh input/
 
       - name: Extract split native libs, asset packs & decode base.apk
@@ -115,12 +119,13 @@ jobs:
             --meta decoded/assets/bin/Data/Managed/Metadata/global-metadata.dat \
             --branding-dir assets_branding \
             --voices-dir assets_voices_v1 \
+            --v0-voices-dir assets_voices_v0 \
             --dialogue-pack config/dialogue_pack_v1.json
 
           python3 scripts/apply_branding_icons.py \
             --decoded-dir decoded \
             --icon-path assets_branding/app_icon_1024.jpg \
-            --banner-path assets_branding/mainmenu_mansion_bg.jpg
+            --banner-path assets_branding/x_company_banner.jpg
 
           cp decoded/AndroidManifest.xml backup/AndroidManifest.patched.xml
           head -n 45 decoded/AndroidManifest.xml

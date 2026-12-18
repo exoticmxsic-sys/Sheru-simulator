@@ -15,7 +15,7 @@ MIPMAP_DENSITIES = {
     "xxxhdpi": (192, 432),
 }
 
-SPLASH_BG_HEX = "#12151E"
+SPLASH_BG_HEX = "#0E3BC2"
 
 
 def make_circle_icon(img: Image.Image, size: int) -> Image.Image:
