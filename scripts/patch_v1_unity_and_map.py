@@ -274,7 +274,7 @@ def _make_cobalt_tile(orig: Image.Image) -> Image.Image:
     # Sleek modern Android/iOS Ocean-Blue gradient (#38BDF8 top-left -> #1D4ED8 bottom-right)
     r = np.clip(56 * (1 - yy) + 29 * yy + 10 * (1 - xx), 0, 255).astype(np.uint8)
     g = np.clip(189 * (1 - yy) + 78 * yy + 14 * (1 - xx), 0, 255).astype(np.uint8)
-    b = np.clip(248 * (1 - yy) + 216 * yy, 0, 255).astype(np.uint8)
+    b = np.clip(248 * (1 - yy) + 216 * yy + 0 * xx, 0, 255).astype(np.uint8)
     out = np.stack([r, g, b, a], axis=-1)
     return Image.fromarray(out, "RGBA")
 
