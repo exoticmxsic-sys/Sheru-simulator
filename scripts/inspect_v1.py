@@ -7,7 +7,6 @@ import re
 import struct
 from pathlib import Path
 
-import numpy as np
 import UnityPy
 
 
@@ -39,8 +38,6 @@ def get_comp_objs(go):
 
 def parse_v39_strings(meta_bytes: bytes):
     """Parse Unity metadata string literal table (offset 0x18..0x24)."""
-    # global-metadata header: magic(4), version(4), stringLiteralOffset(4), stringLiteralSize(4),
-    # stringLiteralDataOffset(4), stringLiteralDataSize(4)
     magic, ver, lit_off, lit_sz, data_off, data_sz = struct.unpack_from("<IIIIII", meta_bytes, 0)
     out = []
     count = lit_sz // 8
@@ -57,37 +54,29 @@ def parse_v39_strings(meta_bytes: bytes):
 
 
 def extract_combined_mesh_bounds(mobj):
-    """Return list of (min_xyz, max_xyz) per submesh using UnityPy mesh reader / vertex channels."""
+    """Return list of (min_xyz, max_xyz) per submesh using raw vertex/index buffers."""
     try:
         md = mobj.read()
-        # UnityPy >=1.10 exposes MeshHandler via ExportMesh / read_typetree / m_VertexData
-        # Try numpy float32 decoding if vertices exist cleanly via export_obj or raw channels
-        # Let's check what attributes md has in UnityPy
         raw_vd = getattr(md, "m_VertexData", None)
         ib = getattr(md, "m_IndexBuffer", b"")
         subs = getattr(md, "m_SubMeshes", [])
         if raw_vd is None or not subs:
-            return None, f"no vd/subs"
+            return None, "no vd/subs"
         vcount = getattr(raw_vd, "m_VertexCount", 0)
         data = bytes(getattr(raw_vd, "m_DataSize", b"") or b"")
         chans = getattr(raw_vd, "m_Channels", [])
         if not chans or not data or vcount <= 0:
             return None, f"empty vd vcount={vcount} len={len(data)}"
-        # Channel 0 is always Position
         c0 = chans[0]
         stream = getattr(c0, "stream", 0)
         offset = getattr(c0, "offset", 0)
         fmt = getattr(c0, "format", 0)
         dim = getattr(c0, "dimension", 3) & 0xF
-        # Compute stream strides from channels
         streams = getattr(raw_vd, "m_Streams", [])
-        stride = 0
         if streams and stream < len(streams):
             stride = getattr(streams[stream], "stride", 0)
             stream_off = getattr(streams[stream], "offset", 0)
         else:
-            # Infer stride of stream 0 from channel offsets/formats
-            # fmt sizes: 0=f32(4), 1=f16(2), 2=u8n(1), 3=i8n(1), 4=u16n(2), 5=i16n(2), 6=u8(1), 7=i8(1), 8=u16(2), 9=i16(2), 10=u32(4), 11=i32(4)
             fsz = {0: 4, 1: 2, 2: 1, 3: 1, 4: 2, 5: 2, 6: 1, 7: 1, 8: 2, 9: 2, 10: 4, 11: 4}
             max_end = 0
             for ch in chans:
@@ -98,19 +87,16 @@ def extract_combined_mesh_bounds(mobj):
                         max_end = end
             stride = max_end
             stream_off = 0
-        if stride <= 0 or fmt != 0 or dim < 3:
-            return None, f"unsupported fmt={fmt} dim={dim} stride={stride}"
-        # Extract xyz for all vertices in stream
-        if stream_off == 0 and stride * vcount <= len(data):
-            arr = np.frombuffer(data[: stride * vcount], dtype=np.uint8).reshape(vcount, stride)
-            xyz = np.frombuffer(arr[:, offset : offset + 12].tobytes(), dtype="<f4").reshape(vcount, 3)
-        else:
-            return None, f"stream_off={stream_off} stride={stride} vcount={vcount} data={len(data)}"
+        if stride <= 0 or fmt != 0 or dim < 3 or stream_off != 0 or stride * vcount > len(data):
+            return None, f"unsupported fmt={fmt} dim={dim} stride={stride} soff={stream_off} vcount={vcount} len={len(data)}"
 
-        # Parse index buffer (16-bit vs 32-bit)
         idx_fmt = getattr(md, "m_IndexFormat", 0)
         ib_bytes = bytes(ib)
-        idx_arr = np.frombuffer(ib_bytes, dtype="<u4" if idx_fmt == 1 else "<u2")
+        idx_step = 4 if idx_fmt == 1 else 2
+        idx_chr = "<I" if idx_fmt == 1 else "<H"
+
+        def read_xyz(vi):
+            return struct.unpack_from("<fff", data, vi * stride + offset)
 
         res = []
         for sm in subs:
@@ -118,18 +104,33 @@ def extract_combined_mesh_bounds(mobj):
             icount = getattr(sm, "indexCount", 0)
             fv = getattr(sm, "firstVertex", 0)
             vc = getattr(sm, "vertexCount", 0)
+            mn = [1e9, 1e9, 1e9]
+            mx = [-1e9, -1e9, -1e9]
             if vc > 0 and fv + vc <= vcount:
-                pts = xyz[fv : fv + vc]
+                for vi in range(fv, fv + vc):
+                    x, y, z = read_xyz(vi)
+                    if x < mn[0]: mn[0] = x
+                    if y < mn[1]: mn[1] = y
+                    if z < mn[2]: mn[2] = z
+                    if x > mx[0]: mx[0] = x
+                    if y > mx[1]: mx[1] = y
+                    if z > mx[2]: mx[2] = z
             elif icount > 0:
-                step = 4 if idx_fmt == 1 else 2
-                sidx = first_byte // step
-                inds = idx_arr[sidx : sidx + icount]
-                inds = inds[inds < vcount]
-                pts = xyz[inds] if len(inds) else np.zeros((1, 3), dtype=np.float32)
-            else:
-                pts = np.zeros((1, 3), dtype=np.float32)
-            mn = pts.min(axis=0).tolist()
-            mx = pts.max(axis=0).tolist()
+                for k in range(0, icount, max(1, icount // 200)):
+                    pos = first_byte + k * idx_step
+                    if pos + idx_step <= len(ib_bytes):
+                        vi = struct.unpack_from(idx_chr, ib_bytes, pos)[0]
+                        if vi < vcount:
+                            x, y, z = read_xyz(vi)
+                            if x < mn[0]: mn[0] = x
+                            if y < mn[1]: mn[1] = y
+                            if z < mn[2]: mn[2] = z
+                            if x > mx[0]: mx[0] = x
+                            if y > mx[1]: mx[1] = y
+                            if z > mx[2]: mx[2] = z
+            if mn[0] > 1e8:
+                mn = [0.0, 0.0, 0.0]
+                mx = [0.0, 0.0, 0.0]
             res.append((mn, mx, fv, vc, first_byte, icount))
         return res, f"ok vcount={vcount} stride={stride} idx_fmt={idx_fmt}"
     except Exception as e:
@@ -287,8 +288,8 @@ def main():
             bstr = ""
             if mesh_pid in cm_cache and cm_cache[mesh_pid] and cnt_sm > 0 and first_sm + cnt_sm <= len(cm_cache[mesh_pid]):
                 subs = cm_cache[mesh_pid][first_sm : first_sm + cnt_sm]
-                mn = np.min([s[0] for s in subs], axis=0)
-                mx = np.max([s[1] for s in subs], axis=0)
+                mn = [min(s[0][k] for s in subs) for k in range(3)]
+                mx = [max(s[1][k] for s in subs) for k in range(3)]
                 bstr = f"bbox=[({mn[0]:.1f},{mn[1]:.1f},{mn[2]:.1f})..({mx[0]:.1f},{mx[1]:.1f},{mx[2]:.1f})]"
             col_s = ""
             for cch in getattr(ctf, "m_Children", []):
