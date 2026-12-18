@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Build 6 Probe v5 (30s surgical):
-1. Scan ALL l1/sa1/res objects for ASCII/UTF-16 'SKORAX'/'MOTORS'/'SHARAN' (ignoring 'Skorax.' C# namespace)
-2. Check TextMesh / MeshFilter / MonoBehaviour children or siblings near Showroom (1172, -600) & Petrol Pump (176, -592)
-3. Inspect NPC Talk (4008), Dialogues (4258), Chhotu Talk (8888), HouseCarSpot (2947, 8352), HomeBike (12484), Convoy (14029)
-4. Also check Showroom Mesh[10]/Mesh[14] submeshes or any non-Static Showroom sign GO near (1172, -600)
+"""Build 6 Probe v6 (25s):
+1. World/Showroom/Showroom_Static (go=12874) all submesh materials & world AABBs to pinpoint 3D SKORAX MOTORS letters
+2. Inspect Car/Spawn Spots & existing static/parked cars across level1 + check resources.assets FileID table
+3. Verify ALL City Building swap groups & check Police Station (6006) + Petrol Pump (4627) + 18 Terraced Houses exact bounds
 """
 
-import re
 import struct
 from pathlib import Path
 import UnityPy
@@ -15,14 +13,14 @@ import UnityPy
 def main():
     out_dir = Path("inspect_v1_out")
     out_dir.mkdir(parents=True, exist_ok=True)
-    tex_dir = out_dir / "b6_tex5"
-    tex_dir.mkdir(parents=True, exist_ok=True)
     out = []
 
     env = UnityPy.load("v1_data/datapack.unity3d")
     sa1 = env.file.files.get("sharedassets1.assets")
-    res = env.file.files.get("resources.assets")
     l1 = env.file.files.get("level1")
+    ress = env.file.files.get("level1.resS")
+    ress.Position = 0
+    rb = ress.read_bytes(ress.Length)
 
     gos = {pid: o.read() for pid, o in l1.objects.items() if o.type.name == "GameObject"}
     tfs = {pid: o.read() for pid, o in l1.objects.items() if o.type.name in ("Transform", "RectTransform")}
@@ -41,80 +39,85 @@ def main():
             cur = tp.get(cur, 0)
         return "/".join(reversed(parts))
 
-    # 1. Raw byte scan in l1/sa1/res for skorax (excluding Skorax.), sharan, motors
-    out.append("=== SURGICAL RAW SCAN (skorax excl Skorax., motors, sharan, tmp) ===")
-    for lbl, sf in [("l1", l1), ("sa1", sa1), ("res", res)]:
-        for pid, o in sf.objects.items():
-            if o.type.name in ("Shader", "Font"):
-                continue
-            try:
-                raw = o.get_raw_data()
-            except Exception:
-                continue
-            # strip C# namespace 'Skorax.'
-            cleaned = raw.replace(b"Skorax.", b"______. ")
-            low = cleaned.lower()
-            for kw in (b"skorax", b"sharan", b"saran", b"motors"):
-                if kw in low:
-                    gpid = struct.unpack_from("<q", raw, 4)[0] if o.type.name == "MonoBehaviour" and len(raw) >= 12 else 0
-                    strs = [s.decode("ascii", "ignore") for s in re.findall(rb"[ -~]{4,80}", cleaned)]
-                    interesting = [s for s in strs if any(k in s.lower() for k in ("skorax", "sharan", "saran", "motor", "showroom", "empire"))]
-                    if o.type.name == "Texture2D":
-                        d = o.read()
-                        d.image.save(tex_dir / f"{lbl}_{pid}_{d.m_Name.replace('/','_')}.png")
-                    out.append(f"  [{lbl}] {o.type.name}[{pid}] go={gpid} '{path_of(gpid)}' strs={interesting[:6]}")
-                    break
+    # 1. Showroom_Static (12874) submesh breakdown
+    out.append("=== SHOWROOM_STATIC (12874) SUBMESHES ===")
+    g12874 = gos[12874]
+    mr = next(l1.objects[cp.component.path_id] for cp in g12874.m_Component if l1.objects[cp.component.path_id].type.name == "MeshRenderer")
+    mf = next(l1.objects[cp.component.path_id] for cp in g12874.m_Component if l1.objects[cp.component.path_id].type.name == "MeshFilter")
+    mrt = mr.read_typetree()
+    mp = mf.read_typetree()["m_Mesh"]["m_PathID"]
+    mtt = l1.objects[mp].read_typetree()
+    vc = mtt["m_VertexData"]["m_VertexCount"]
+    sd = mtt["m_StreamData"]
+    stride = sd["size"] // vc
+    off0 = sd["offset"]
+    subs = mtt["m_SubMeshes"]
+    sb = mrt["m_StaticBatchInfo"]
+    mats = mrt["m_Materials"]
+    out.append(f"Mesh[{mp}] firstSub={sb['firstSubMesh']} cnt={sb['subMeshCount']} mats={len(mats)}")
+    for idx, si in enumerate(range(sb["firstSubMesh"], sb["firstSubMesh"] + sb["subMeshCount"])):
+        fv, cnt = subs[si]["firstVertex"], subs[si]["vertexCount"]
+        xs, ys, zs = [], [], []
+        for vi in range(fv, fv + cnt):
+            vx, vy, vz = struct.unpack_from("<fff", rb, off0 + vi * stride)
+            xs.append(vx); ys.append(vy); zs.append(vz)
+        m_p = mats[idx] if idx < len(mats) else {}
+        msf = sa1 if m_p.get("m_FileID") == 2 else l1
+        mnm = msf.objects[m_p["m_PathID"]].read().m_Name if m_p.get("m_PathID") in msf.objects else "?"
+        out.append(f"  sub[{si}] mat='{mnm}' verts={cnt:5d} X=[{min(xs):.2f},{max(xs):.2f}] Y=[{min(ys):.2f},{max(ys):.2f}] Z=[{min(zs):.2f},{max(zs):.2f}]")
 
-    # 2. Any l1 objects (TextMesh, MeshRenderer, Transform) spatially near Showroom (1172, -600) within 60m!
-    out.append("\n=== OBJECTS NEAR SHOWROOM (1140..1210, -640..-550) ===")
-    for gid, g in gos.items():
-        if gid not in g2t: continue
-        tfo = l1.objects[g2t[gid]]
-        if tfo.type.name != "Transform": continue
-        tt = tfo.read_typetree()
-        lp = tt.get("m_LocalPosition", {})
-        x, y, z = lp.get("x", 0), lp.get("y", 0), lp.get("z", 0)
-        if 1135 <= x <= 1215 and -645 <= z <= -545:
-            p = path_of(gid)
-            comps = [l1.objects[cp.component.path_id].type.name for cp in g.m_Component if cp.component.path_id in l1.objects]
-            out.append(f"  go={gid} act={g.m_IsActive} ({x:.1f},{y:.1f},{z:.1f}) '{p}' comps={comps}")
+    # 2. Check l1 FileIdentifiers & Car Spots & Terraced Houses / Police Station bounds
+    out.append("\n=== L1 EXTERNALS ===")
+    for e in l1.externals:
+        out.append(f"  ext name='{e.name}' path='{e.path}' type={e.type} guid={e.guid.hex()}")
 
-    # 3. Check ALL ShowRoom Materials textures directly via raw bytes PPtr scan in sa1/l1
-    out.append("\n=== SA1 MATERIALS SR_* RAW TEXTURES ===")
-    for pid, o in sa1.objects.items():
-        if o.type.name == "Material":
-            d = o.read()
-            if "sr_" in (d.m_Name or "").lower() or "showroom" in (d.m_Name or "").lower() or "petrol" in (d.m_Name or "").lower():
-                raw = o.get_raw_data()
-                # Also check typetree m_SavedProperties.m_TexEnvs (can be dict or list of pairs)
-                tt = o.read_typetree()
-                texs = tt.get("m_SavedProperties", {}).get("m_TexEnvs", [])
-                out.append(f"  sa1 Mat[{pid}] '{d.m_Name}' texEnvs={str(texs)[:260]}")
-
-    # 4. Inspect NPC Talk (4008), Dialogues (4258), Chhotu Talk (8888), HouseCarSpot (2947, 8352), HomeBike (12484), Show SUV (5124)
-    out.append("\n=== KEY SCRIPT OBJECTS (NPC Talk, Dialogues, Chhotu Talk, Spots) ===")
-    for gid in (4008, 4258, 8888, 9986, 6425, 2947, 8352, 12484, 1062, 5124, 9627):
-        g = gos.get(gid)
-        if not g: continue
-        out.append(f"GO {gid} '{path_of(gid)}' act={g.m_IsActive}")
-        for cp in g.m_Component:
-            co = l1.objects.get(cp.component.path_id)
-            if not co: continue
-            if co.type.name == "MonoBehaviour":
-                raw = co.get_raw_data()
-                strs = [s.decode("ascii", "ignore") for s in re.findall(rb"[A-Za-z0-9_ .,!?'\":/+()-]{3,60}", raw)]
-                out.append(f"  MB[{co.path_id}] len={len(raw)} strs={strs[:15]}")
-
-    # 5. Also dump ALL Mesh[10] / Mesh[14] MeshRenderers under World/Showroom (if static-batched, inspect materials!)
-    out.append("\n=== CHECK World/Showroom* & *Sign* & World root GOs ===")
+    out.append("\n=== CAR SPOTS / VEHICLES / PARKED CARS IN L1 ===")
     for gid, g in gos.items():
         p = path_of(gid)
-        if any(k in p.lower() for k in ("skorax", "motors", "showroom", "sign", "hoarding", "billboard", "poster")) and "Car Custom" not in p and "Furniture" not in p:
-            if p.count("/") <= 3:
-                out.append(f"  go={gid} act={g.m_IsActive} '{p}' comps={[l1.objects[cp.component.path_id].type.name for cp in g.m_Component if cp.component.path_id in l1.objects]}")
+        pl = p.lower()
+        if any(k in pl for k in ("housecarspot", "homebike", "chhotu royal", "show suv", "parked", "car spot", "spawnpoint")) and p.count("/") <= 3:
+            tfo = l1.objects.get(g2t.get(gid, 0))
+            lp = tfo.read_typetree().get("m_LocalPosition", {}) if tfo else {}
+            out.append(f"  go={gid} act={g.m_IsActive} '{p}' lp=({lp.get('x',0):.2f},{lp.get('y',0):.2f},{lp.get('z',0):.2f})")
 
-    (out_dir / "b6_audit5.txt").write_text("\n".join(out), encoding="utf-8")
-    print(f"Wrote b6_audit5.txt ({len(out)} lines)")
+    out.append("\n=== TERRACED HOUSES & POLICE STATION & PETROL PUMP STATIC BOUNDS ===")
+    mc = {}
+    for gid, g in gos.items():
+        p = path_of(gid)
+        if not any(k in p for k in ("Terraced House", "Police Station", "Petrol Pump", "School", "New Garage", "Showroom")):
+            continue
+        if p.count("/") > 2 and "Terraced" not in p: continue
+        mr_o = next((l1.objects[cp.component.path_id] for cp in g.m_Component if cp.component.path_id in l1.objects and l1.objects[cp.component.path_id].type.name == "MeshRenderer"), None)
+        mf_o = next((l1.objects[cp.component.path_id] for cp in g.m_Component if cp.component.path_id in l1.objects and l1.objects[cp.component.path_id].type.name == "MeshFilter"), None)
+        if not mr_o or not mf_o:
+            tfo = l1.objects.get(g2t.get(gid, 0))
+            lp = tfo.read_typetree().get("m_LocalPosition", {}) if tfo else {}
+            out.append(f"  ROOT go={gid} '{p}' lp=({lp.get('x',0):.1f},{lp.get('y',0):.1f},{lp.get('z',0):.1f})")
+            continue
+        mrt = mr_o.read_typetree()
+        sb = mrt.get("m_StaticBatchInfo", {})
+        if sb.get("subMeshCount", 0) <= 0:
+            tfo = l1.objects.get(g2t.get(gid, 0))
+            lp = tfo.read_typetree().get("m_LocalPosition", {}) if tfo else {}
+            out.append(f"  DYN  go={gid} '{p}' lp=({lp.get('x',0):.1f},{lp.get('y',0):.1f},{lp.get('z',0):.1f}) mesh={mf_o.read_typetree().get('m_Mesh')}")
+            continue
+        mp = mf_o.read_typetree().get("m_Mesh", {}).get("m_PathID", 0)
+        if not mp: continue
+        if mp not in mc:
+            mt = l1.objects[mp].read_typetree()
+            mc[mp] = (mt["m_StreamData"]["offset"], mt["m_StreamData"]["size"] // mt["m_VertexData"]["m_VertexCount"], mt["m_SubMeshes"])
+        o0, st, sbs = mc[mp]
+        xs, ys, zs = [], [], []
+        for si in range(sb["firstSubMesh"], sb["firstSubMesh"] + sb["subMeshCount"]):
+            fv, cnt = sbs[si]["firstVertex"], sbs[si]["vertexCount"]
+            for vi in range(fv, fv + cnt, max(1, cnt // 12)):
+                vx, vy, vz = struct.unpack_from("<fff", rb, o0 + vi * st)
+                xs.append(vx); ys.append(vy); zs.append(vz)
+        if xs:
+            out.append(f"  STAT go={gid} mesh={mp} '{p}' X=[{min(xs):.1f},{max(xs):.1f}] Z=[{min(zs):.1f},{max(zs):.1f}] c=({(min(xs)+max(xs))/2:.1f},{min(ys):.2f},{(min(zs)+max(zs))/2:.1f})")
+
+    (out_dir / "b6_audit6.txt").write_text("\n".join(out), encoding="utf-8")
+    print(f"Wrote b6_audit6.txt ({len(out)} lines)")
 
 
 if __name__ == "__main__":
