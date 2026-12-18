@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Build 3 Overhaul for v1 (Unity 6000.3.23f1):
-- Zero-bug solid Mansion + Player Gate Spawn
-- Rollback CombinedMesh vertex move (zero popping/invisible walls) + safe sb=0 prop placement
-- Full Street/Road/Skyscraper/Showroom/Stadium/School/Grass/Sunset lighting redesign
-- 100% Tripo3D Character Suit/Fur/Portrait Redesign (Sheru White-Emerald-Gold + all friends/NPCs)
-- Clean Normal Smartphone UI + BankCard + Fixed Chat Pill (40x38) + HUD buttons untouched
-- POV / Malwain / Deep Gun House / X LLC Billboards + X NEWS 24 TV + WhatsNew + Story Cards
-- Clean 58 Fish Audio multi-voice Hindi clips & length-safe metadata v39 strings
+"""Build 4 Overhaul for v1 (Unity 6000.3.23f1):
+- Zero-bug solid Mansion + open center driveway (Door_01 removed, Fountain moved aside, Gate open) + paired Furniture/Block shuffle
+- Zero-popping map transformation: m_OcclusionCulling=0 on all Cameras, cleanly deactivated Downtown Skyscrapers (no ghost colliders), relocated Petrol Pump + 18 Terraced Houses + 3 Mystery Compounds + Parked Downtown Auto & Air Showcase Lineup
+- Crisp uncropped & upright-rotated Building City billboards (single Deep Gun House, zero old ads) + Sapphire glass + White/Gold road lanes
+- Full Character, Wardrobe, Holk, Street NPC & Police Cruiser redesign + 2 Gun Bodyguard NPCs flanking Mansion Gate
+- Android Audio Fix: m_LoadType=0 + m_PreloadAudioData=True + peak-normalized 57 voices + calm procedural X City Ambient breeze (no intro line in cars)
 """
 
 from __future__ import annotations
@@ -14,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import struct
 import wave
 from pathlib import Path
@@ -215,6 +214,34 @@ def _paste_cover(canvas: Image.Image, src_path: Path, box: tuple[int, int, int, 
     im = im.resize((nw, nh), Image.Resampling.LANCZOS)
     cx, cy = (nw - tw) // 2, (nh - th) // 2
     canvas.paste(im.crop((cx, cy, cx + tw, cy + th)), (x0, y0))
+
+
+def _paste_poster_contain(
+    canvas: Image.Image,
+    src_path: Path,
+    box: tuple[int, int, int, int],
+    bg: tuple[int, int, int] = (14, 22, 38),
+    pad: int = 8,
+    rotate_deg: int = 0,
+) -> None:
+    """Fit full poster inside box with ZERO edge cropping and optional rotation for rotated UVs."""
+    if not src_path.exists():
+        return
+    x0, y0, x1, y1 = box
+    tw, th = x1 - x0, y1 - y0
+    card = Image.new("RGBA", (tw, th), bg + (255,))
+    dr = ImageDraw.Draw(card)
+    dr.rectangle([1, 1, tw - 2, th - 2], outline=(245, 158, 11, 180), width=2)
+    im = Image.open(src_path).convert("RGBA")
+    if rotate_deg:
+        im = im.rotate(rotate_deg, expand=True, resample=Image.Resampling.BICUBIC)
+    iw, ih = max(1, tw - 2 * pad), max(1, th - 2 * pad)
+    scale = min(iw / im.width, ih / im.height)
+    nw, nh = max(1, int(round(im.width * scale))), max(1, int(round(im.height * scale)))
+    im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+    px, py = (tw - nw) // 2, (th - nh) // 2
+    card.paste(im, (px, py), im)
+    canvas.paste(card, (x0, y0))
 
 
 def _make_clean_talk_badge(w: int, h: int) -> Image.Image:
@@ -422,18 +449,19 @@ def patch_data_unity3d(data_path: Path, branding_dir: Path, dialogue_pack: dict)
                 _save_tex(sa0.objects[33], hs)
                 dirty.add("sharedassets0.assets")
 
-        # Sheru Suit White Gold (sa0[22]): Keep White-Gold theme + upgrade dark vest/lapel to Royal Emerald-Teal + polish gold/white
+        # Sheru Suit White Gold (sa0[22]): Vivid Royal Sapphire-Teal & Champagne-Gold Suit while preserving Lion fur/mane & bright accents
         if 22 in sa0.objects:
             d = _read_safe(sa0.objects[22])
             if d and "suit white gold" in (d.m_Name or "").lower():
-                im = _recolor_dark_suit(d.image, (18, 102, 82), v_min=0.04, v_max=0.32, s_max=0.30)
+                im = _recolor_dark_suit(d.image, (24, 92, 128), v_min=0.44, v_max=0.90, s_max=0.14)
+                im = _recolor_dark_suit(im, (18, 108, 86), v_min=0.04, v_max=0.38, s_max=0.28)
                 im = _transform_hsv(
-                    im, hue_shift=0.0, sat_mul=1.12, val_mul=1.06,
-                    mask_fn=lambda h, s, v: (h >= 22.0) & (h <= 60.0) & (s > 0.30),
+                    im, hue_shift=0.0, sat_mul=1.18, val_mul=1.06,
+                    mask_fn=lambda h, s, v: (h >= 22.0) & (h <= 60.0) & (s > 0.28),
                 )
                 _save_tex(sa0.objects[22], im)
                 dirty.add("sharedassets0.assets")
-                print("[Hero] Upgraded Sheru Suit White Gold (sa0[22]) with Emerald-Gold designer trim")
+                print("[Hero] Build4 redesigned Sheru Suit White Gold (sa0[22]) -> Royal Sapphire-Teal & Gold")
 
         # Clean Hand Phone (sa0[26]) & GoldCircle (sa0[17])
         if 26 in sa0.objects:
@@ -528,7 +556,7 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
     res_assets = env.file.files.get("resources.assets")
     res_path = data_dir / "sharedassets1.resource"
 
-    # 1. Replace all 58 clean multi-voice AudioClips
+    # 1. Replace all 58 AudioClips (calm city wind on Ambient; loud DecompressOnLoad+PreloadAudioData PCM on 57 voices)
     if sa1 and res_path.exists() and voices_dir.exists():
         buf = bytearray(res_path.read_bytes())
         clip_map = {c["old_clip_name"]: c for c in dialogue_pack.get("clips", [])}
@@ -539,11 +567,26 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             d = _read_safe(obj)
             if not d or d.m_Name not in clip_map:
                 continue
-            safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in d.m_Name)
-            wav_path = voices_dir / f"{safe}.wav"
-            if not wav_path.exists():
-                continue
-            arr = _read_wav_pcm16_22050(wav_path)
+            if d.m_Name == "Ambient":
+                # Pure calm golden-hour X City wind/roomtone (NO spoken intro line repeating in vehicles!)
+                n_amb = 22050 * 24
+                rng = np.random.default_rng(42)
+                t_amb = np.linspace(0.0, 24.0, n_amb, endpoint=False, dtype=np.float32)
+                noise = rng.normal(0.0, 1.0, n_amb).astype(np.float32)
+                # Smooth low-pass moving average for gentle city breeze
+                k = np.ones(180, dtype=np.float32) / 180.0
+                breeze = np.convolve(noise, k, mode="same")
+                mod = 0.65 + 0.35 * np.sin(2.0 * np.pi * 0.14 * t_amb)
+                arr = np.clip(breeze * mod * 4200.0, -32767, 32767).astype(np.int16)
+            else:
+                safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in d.m_Name)
+                wav_path = voices_dir / f"{safe}.wav"
+                if not wav_path.exists():
+                    continue
+                arr = _read_wav_pcm16_22050(wav_path)
+                pk = float(np.max(np.abs(arr))) if len(arr) else 0.0
+                if pk > 100.0:
+                    arr = np.clip(arr.astype(np.float32) * (29490.0 / pk), -32767, 32767).astype(np.int16)
             fsb_bytes, n_samples = _build_fsb5_pcm16(arr)
             while len(buf) % 16 != 0:
                 buf.append(0)
@@ -554,6 +597,9 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 parsed = fsb5.FSB5(fsb_bytes)
                 assert parsed.header.mode == 2 and len(parsed.samples) == 1
             tt = obj.read_typetree()
+            tt["m_LoadType"] = 0
+            tt["m_PreloadAudioData"] = True
+            tt["m_Ambisonic"] = False
             tt["m_BitsPerSample"] = 16
             tt["m_Channels"] = 1
             tt["m_Frequency"] = 22050
@@ -564,7 +610,7 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             dirty.add("sharedassets1.assets")
             replaced += 1
         res_path.write_bytes(bytes(buf))
-        print(f"[Audio] Replaced {replaced} clean AudioClips into sharedassets1.resource ({len(buf):,} bytes)")
+        print(f"[Audio] Build4 replaced {replaced} AudioClips (LoadType=0 Preload=True + clean Ambient) -> {len(buf):,} bytes")
 
     # 2. ALL Characters Redesign (Anti-Copyright Strike Fix: Tripo3D outfits, fur contrast & portraits!)
     if sa1:
@@ -637,22 +683,50 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 if d:
                     _save_tex(obj, _transform_hsv(d.image, hue_shift=hs, sat_mul=1.22, val_mul=0.96, mask_fn=lambda h, s, v: v > 0.12))
                     dirty.add("sharedassets1.assets")
-        print("[Characters] Redesigned all sa1 hero/squad/NPC suits, portraits & wardrobe cards!")
+        # Cheetah (sa1[512]) street NPC coat
+        if 512 in sa1.objects:
+            d = _read_safe(sa1.objects[512])
+            if d:
+                _save_tex(sa1.objects[512], _recolor_dark_suit(d.image, (182, 52, 92)))
+                dirty.add("sharedassets1.assets")
+        print("[Characters] Redesigned all sa1 hero/squad/Cheetah suits, portraits & wardrobe cards!")
 
     if res_assets and hasattr(res_assets, "objects"):
         res_dyes = [
+            # Boli/Squad + Street NPCs
             (351, (38, 168, 218)),  # Sonak (Fox): Platinum-Cyan Rockstar Tux
             (314, (215, 125, 24)),  # Donkey: Saffron-Gold Hoodie
             (404, (210, 62, 115)),  # Poodle: Coral-Rose Outfit
+            (392, (46, 122, 185)),  # Old Man: Royal Navy Jacket
+            (305, (184, 92, 42)),   # Deer: Russet-Copper Coat
+            (345, (32, 168, 118)),  # Snake: Neon Emerald Scales
+            (365, (68, 86, 152)),   # Crow: Cobalt Midnight Plumage
+            (307, (38, 88, 168)),   # Police Dog: X-Patrol Tactical Blue Vest
+            # Wardrobe Suits & Holk Alternates
+            (260, (32, 54, 124)),   # Suit Black Premium -> Deep Midnight-Sapphire
+            (313, (28, 118, 146)),  # Suit Maroon Velvet -> Ocean Velvet
+            (462, (24, 138, 108)),  # Suit White Classic -> Emerald-White Classic
+            (306, (48, 132, 198)),  # Suit Iron -> Cyber Titanium Blue
+            (270, (148, 38, 112)),  # Holk Maroon Velvet -> Royal Berry
+            (366, (34, 142, 116)),  # Holk White Classic -> Jade Trim
+            (467, (44, 72, 156)),   # Holk Black Premium -> Indigo Steel
+            (474, (24, 112, 142)),  # Holk White Gold -> Sapphire-Teal Gold
+            # Police Cruiser Livery -> Sleek X-Patrol Midnight Black & Cyan/Gold
+            (271, (30, 52, 86)),
+            (274, (26, 48, 84)),
+            (315, (32, 56, 92)),
         ]
+        res_ok = 0
         for pid, rgb in res_dyes:
             obj = res_assets.objects.get(pid)
             if obj and obj.type.name == "Texture2D":
                 d = _read_safe(obj)
                 if d:
-                    _save_tex(obj, _recolor_dark_suit(d.image, rgb))
+                    im = _recolor_dark_suit(d.image, rgb, v_min=0.05, v_max=0.65, s_max=0.35)
+                    _save_tex(obj, im)
                     dirty.add("resources.assets")
-        print("[Characters] Redesigned Fox/Donkey/Poodle in resources.assets!")
+                    res_ok += 1
+        print(f"[Characters] Build4 redesigned {res_ok} NPC/Suit/Holk/Police textures in resources.assets!")
 
     # 3. Normal Phone UI, BankCard, & Fixed Talk Badge (40x38)
     if sa1:
@@ -716,33 +790,55 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 orig_im = d.image.convert("RGBA")
                 recol = _transform_hsv(orig_im, hue_shift=115.0, sat_mul=1.24, val_mul=0.88)
                 w, h = orig_im.size
+                # Keep architectural concrete in lower half clean & crisp
                 recol.paste(orig_im.crop((0, int(h * 0.54), int(w * 0.46), h)), (0, int(h * 0.54)))
 
-                _paste_cover(recol, malwain_p, (696, 226, 1040, 452))
-                _paste_cover(recol, malwain_p, (696, 648, 1040, 846))
-                _paste_cover(recol, malwain_p, (1524, 462, 1806, 740))
-                _paste_cover(recol, pov_p, (376, 0, 668, 314))
-                _paste_cover(recol, pov_p, (668, 0, 1040, 226))
-                _paste_cover(recol, pov_p, (376, 512, 696, 724))
-                _paste_cover(recol, pov_p, (1244, 462, 1524, 740))
-                _paste_cover(recol, gun_p, (376, 314, 696, 512))
-                _paste_cover(recol, gun_p, (1524, 740, 1806, 1044))
-                _paste_cover(recol, x_p, (696, 452, 1040, 648))
-                _paste_cover(recol, x_p, (1528, 0, 1806, 180))
+                # Center-left & Center-right columns: FULL uncropped posters (Deep Gun House REMOVED from downtown billboards!)
+                _paste_poster_contain(recol, pov_p, (376, 0, 668, 314), (18, 22, 48))
+                _paste_poster_contain(recol, x_p, (376, 314, 696, 512), (14, 20, 34))
+                _paste_poster_contain(recol, pov_p, (376, 512, 696, 724), (18, 22, 48))
+                _paste_poster_contain(recol, malwain_p, (376, 724, 696, 1060), (42, 24, 10))
 
-                recol.paste(_draw_sign_strip(376, 100, (15, 23, 42), (56, 189, 248), "DEEP GUN HOUSE", "DEEP SRAN • X CITY ARMORY"), (0, 0))
-                recol.paste(_draw_sign_strip(376, 104, (63, 60, 168), (255, 255, 255), "POV APP", "POINT OF VIEW • PLAY STORE"), (0, 260))
+                _paste_poster_contain(recol, x_p, (668, 0, 1040, 226), (14, 20, 34))
+                _paste_poster_contain(recol, malwain_p, (696, 226, 1040, 452), (42, 24, 10))
+                _paste_poster_contain(recol, pov_p, (696, 452, 1040, 648), (18, 22, 48))
+                _paste_poster_contain(recol, malwain_p, (696, 648, 1040, 846), (42, 24, 10))
+                _paste_poster_contain(recol, x_p, (640, 846, 1040, 1080), (14, 20, 34))
+
+                # Right half (covers ALL rainbow LED waves, YOUR FRIEND, YOUR FASHION, BIGGEST SALE, Asian signs)
+                _paste_poster_contain(recol, x_p, (1024, 0, 1528, 178), (14, 20, 34))
+                _paste_poster_contain(recol, pov_p, (1528, 0, 1806, 180), (18, 22, 48))
+                recol.paste(_draw_sign_strip(256, 292, (15, 23, 42), (245, 158, 11), "X CLUB", "X CITY NIGHTLIFE"), (1024, 178))
+                _paste_poster_contain(recol, malwain_p, (1280, 178, 1806, 318), (42, 24, 10))
+                _paste_poster_contain(recol, x_p, (1280, 318, 1806, 470), (14, 20, 34))
+                # 90-deg rotated UV slots upright-corrected
+                _paste_poster_contain(recol, malwain_p, (1024, 470, 1248, 740), (42, 24, 10), rotate_deg=-90)
+                _paste_poster_contain(recol, pov_p, (1248, 470, 1524, 740), (18, 22, 48))
+                _paste_poster_contain(recol, x_p, (1524, 470, 1806, 740), (14, 20, 34))
+                _paste_poster_contain(recol, pov_p, (1024, 740, 1280, 1080), (18, 22, 48), rotate_deg=-90)
+                _paste_poster_contain(recol, malwain_p, (1280, 740, 1536, 1080), (42, 24, 10), rotate_deg=-90)
+                _paste_poster_contain(recol, x_p, (1536, 740, 1806, 1080), (14, 20, 34))
+                recol.paste(_draw_sign_strip(242, 1080, (18, 30, 54), (245, 158, 11), "X TOWER", "X LLC"), (1806, 0))
+
+                # Left shopfront strip (0..376) completely covered — Deep Gun House ONLY here (0,0..376,88)
+                recol.paste(_draw_sign_strip(376, 88, (15, 23, 42), (56, 189, 248), "DEEP GUN HOUSE", "DEEP SRAN • X ARMORY"), (0, 0))
+                recol.paste(_draw_sign_strip(376, 172, (17, 24, 39), (245, 158, 11), "X EMPIRE TOWER", "SHERU x RAZ • X CITY"), (0, 88))
+                recol.paste(_draw_sign_strip(376, 116, (63, 60, 168), (255, 255, 255), "POV APP", "POINT OF VIEW • PLAY STORE"), (0, 260))
+                recol.paste(_draw_sign_strip(376, 136, (15, 35, 58), (34, 211, 238), "X SUPER MOTORS", "DOWNTOWN AUTO PLAZA"), (0, 376))
                 recol.paste(_draw_sign_strip(376, 184, (17, 24, 39), (245, 158, 11), "X COMPANY", "SHERU x RAZ • X LLC"), (0, 512))
+                recol.paste(_draw_sign_strip(376, 76, (30, 41, 59), (56, 189, 248), "HARDEEP PLAZA", "X CITY"), (0, 696))
                 recol.paste(_draw_sign_strip(376, 164, (113, 63, 18), (253, 224, 71), "MALWAIN", "SONAK • NEW HIT SONG"), (0, 772))
+                recol.paste(_draw_sign_strip(376, 144, (20, 44, 44), (45, 212, 191), "HAMMU CAFE", "OPEN 24 HOURS • X CITY"), (0, 936))
 
                 _save_tex(sa1.objects[568], recol)
                 dirty.add("sharedassets1.assets")
+                print("[Billboards] Build4 covered 100% of Building City sa1[568] cleanly (zero crops/old ads, single Deep Gun House)")
 
         if 584 in sa1.objects and x_p.exists():
             d = _read_safe(sa1.objects[584])
             if d:
                 tv = _transform_hsv(d.image, hue_shift=178.0, sat_mul=1.15, val_mul=0.92, mask_fn=lambda h, s, v: (h >= 15.0) & (h <= 65.0) & (s > 0.16))
-                _paste_cover(tv, x_p, (158, 48, 530, 260))
+                _paste_poster_contain(tv, x_p, (158, 48, 530, 260), (14, 20, 34), pad=4)
                 _save_tex(sa1.objects[584], tv)
                 dirty.add("sharedassets1.assets")
 
@@ -780,16 +876,16 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                     _save_tex(obj, _make_x_news_ticker(int(d.m_Width), int(d.m_Height), txt))
                     dirty.add("sharedassets1.assets")
 
-        # Neelami Hall Screens [772] -> 4 posters in 2x2 grid
+        # Neelami Hall Screens [772] -> 4 posters in 2x2 grid (uncropped)
         if 772 in sa1.objects:
             d = _read_safe(sa1.objects[772])
             if d:
                 hs_im = Image.new("RGBA", (int(d.m_Width), int(d.m_Height)), (15, 23, 42, 255))
                 hw, hh = hs_im.width // 2, hs_im.height // 2
-                _paste_cover(hs_im, x_p, (0, 0, hw, hh))
-                _paste_cover(hs_im, malwain_p, (hw, 0, hs_im.width, hh))
-                _paste_cover(hs_im, pov_p, (0, hh, hw, hs_im.height))
-                _paste_cover(hs_im, gun_p, (hw, hh, hs_im.width, hs_im.height))
+                _paste_poster_contain(hs_im, x_p, (0, 0, hw, hh), (14, 20, 34))
+                _paste_poster_contain(hs_im, malwain_p, (hw, 0, hs_im.width, hh), (42, 24, 10))
+                _paste_poster_contain(hs_im, pov_p, (0, hh, hw, hs_im.height), (18, 22, 48))
+                _paste_poster_contain(hs_im, gun_p, (hw, hh, hs_im.width, hs_im.height), (15, 23, 42))
                 _save_tex(sa1.objects[772], hs_im)
                 dirty.add("sharedassets1.assets")
 
@@ -800,23 +896,23 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 d = _read_safe(obj)
                 if d:
                     im = Image.new("RGBA", (int(d.m_Width), int(d.m_Height)), (15, 23, 42, 255))
-                    _paste_cover(im, ppath, (0, 0, im.width, im.height))
+                    _paste_poster_contain(im, ppath, (0, 0, im.width, im.height), (14, 20, 34), pad=12)
                     _save_tex(obj, im)
                     dirty.add("sharedassets1.assets")
-        print("[TV & Posters] Replaced 6 X News 24 TV screens, 6 Tickers, Hall Screens & Story cards")
+        print("[TV & Posters] Replaced 6 X News 24 TV screens, 6 Tickers, Hall Screens & uncropped Story cards")
 
     # 5. Complete World, Roads, Venues, Vehicles & Skyscraper Texture Overhaul
     if sa1:
-        if 435 in sa1.objects:  # Building Town GPT -> Rich Emerald-Teal glass & warm Sandstone
+        if 435 in sa1.objects:  # Building Town GPT -> Royal Sapphire Blue Glass & Golden Sandstone Mullions
             d = _read_safe(sa1.objects[435])
             if d:
                 arr = np.asarray(d.image.convert("RGBA"), dtype=np.float32) / 255.0
                 rgb, alpha = arr[..., :3], arr[..., 3:4]
                 h, s, v = _rgb_to_hsv_np(rgb)
                 glass = (h >= 150.0) & (h <= 255.0) & (v > 0.15)
-                h = np.where(glass, 162.0, (h + 32.0) % 360.0)
-                s = np.where(glass, np.clip(s * 2.4 + 0.20, 0.0, 0.85), np.clip(s * 1.40 + 0.06, 0.0, 0.78))
-                v = np.where(glass, np.clip(v * 0.90, 0.0, 1.0), np.clip(v * 0.88, 0.0, 1.0))
+                h = np.where(glass, 218.0, (h + 26.0) % 360.0)
+                s = np.where(glass, np.clip(s * 2.2 + 0.28, 0.0, 0.88), np.clip(s * 1.35 + 0.08, 0.0, 0.78))
+                v = np.where(glass, np.clip(v * 0.88, 0.0, 1.0), np.clip(v * 0.90, 0.0, 1.0))
                 out = np.concatenate([_hsv_to_rgb_np(h, s, v), alpha], axis=-1)
                 _save_tex(sa1.objects[435], Image.fromarray(np.clip(out * 255.0, 0, 255).astype(np.uint8), "RGBA"))
                 dirty.add("sharedassets1.assets")
@@ -827,12 +923,12 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
             (511, -45.0, 1.25, 0.94),  # Building Airport -> Amber Terminal
             (491, 130.0, 1.38, 0.95),  # Building Colours
             (529, 135.0, 1.22, 0.96),  # Mansion Far -> White/Emerald trim
-            # Streets, Sidewalks, Lanes, Grass & Offroad (brand-new driving surface vibe!)
-            (463, 205.0, 1.35, 0.66),  # Light Road Asphalt -> Cool Deep Slate Asphalt
-            (616, 42.0, 1.30, 1.05),   # Light Road Lanes -> Crisp Gold/White
-            (602, 42.0, 1.30, 1.05),   # Light Road Lanes Fade
-            (399, 42.0, 1.30, 1.05),   # Light Road Crossing Stripe
-            (825, 42.0, 1.30, 1.05),   # Light Road Paint
+            # Streets, Sidewalks, Lanes, Grass & Offroad (crisp White/Gold lanes on deep charcoal asphalt!)
+            (463, 205.0, 1.15, 0.60),  # Light Road Asphalt -> Cool Deep Charcoal Asphalt
+            (616, -12.0, 0.85, 1.08),  # Light Road Lanes -> Crisp White / Warm Amber-Gold (never green!)
+            (602, -12.0, 0.85, 1.08),  # Light Road Lanes Fade
+            (399, -12.0, 0.85, 1.08),  # Light Road Crossing Stripe
+            (825, -12.0, 0.85, 1.08),  # Light Road Paint
             (711, 24.0, 1.42, 0.92),   # Light Road Sidewalk -> Warm Terracotta Brick
             (737, 28.0, 1.35, 0.90),   # Light Road Verge
             (769, 24.0, 1.28, 0.90),   # Light Road Concrete
@@ -871,9 +967,10 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                     tex_ok += 1
         print(f"[WorldTex] Overhauled {tex_ok + 1} world/road/venue/vehicle textures cleanly")
 
-    # 6. Level1 Scene: ZERO CombinedMesh hacks (solid Mansion & Buildings!), Spawn at Mansion Gate, Safe sb=0 props, Golden Sunset Light
+    # 6. Level1 Scene: OcclusionCulling=0, Open Mansion + Furniture Shuffle, Downtown Plaza + Vehicle Row, Mystery Zones, 2 Gun NPCs, AudioSource Boost
     l1 = env.file.files.get("level1")
     if l1:
+        go_by_pid = {pid: o for pid, o in l1.objects.items() if o.type.name == "GameObject"}
         go_to_tf = {}
         tf_by_pid = {}
         for pid, o in l1.objects.items():
@@ -885,7 +982,61 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                     if gpid:
                         go_to_tf[gpid] = o
 
-        # Spawn Player (14887) & Default Pos (15572) cleanly outside solid Mansion Sliding Gate facing North (+Z)
+        def _yaw_quat(deg: float) -> dict[str, float]:
+            rad = math.radians(deg) * 0.5
+            return {"x": 0.0, "y": float(math.sin(rad)), "z": 0.0, "w": float(math.cos(rad))}
+
+        def _set_active_recursive(root_gid: int, active: bool, disable_render_col: bool = False) -> int:
+            cnt = 0
+            q = [root_gid]
+            seen = set()
+            while q:
+                gid = q.pop(0)
+                if gid in seen or gid not in go_by_pid:
+                    continue
+                seen.add(gid)
+                go = go_by_pid[gid]
+                gtt = go.read_typetree()
+                gtt["m_IsActive"] = bool(active)
+                if disable_render_col:
+                    for cp in gtt.get("m_Component", []):
+                        cid = cp.get("component", {}).get("m_PathID", 0)
+                        co = l1.objects.get(cid)
+                        if co and co.type.name in ("MeshRenderer", "MeshCollider", "BoxCollider", "SphereCollider", "CapsuleCollider", "LODGroup"):
+                            try:
+                                ctt = co.read_typetree()
+                                if "m_Enabled" in ctt:
+                                    ctt["m_Enabled"] = 0 if co.type.name != "MeshRenderer" else False
+                                    co.save_typetree(ctt)
+                            except Exception:
+                                pass
+                go.save_typetree(gtt)
+                cnt += 1
+                tfo = go_to_tf.get(gid)
+                if tfo:
+                    tfd = _read_safe(tfo)
+                    for cp in getattr(tfd, "m_Children", []):
+                        ctfo = tf_by_pid.get(getattr(cp, "path_id", 0))
+                        if ctfo:
+                            cg = getattr(getattr(_read_safe(ctfo), "m_GameObject", None), "path_id", 0)
+                            if cg:
+                                q.append(cg)
+            return cnt
+
+        # 6a. Disable OcclusionCulling on ALL 7 Cameras in level1 (prevents baked PVS popping!)
+        cam_cnt = 0
+        for pid, o in l1.objects.items():
+            if o.type.name == "Camera":
+                try:
+                    ctt = o.read_typetree()
+                    ctt["m_OcclusionCulling"] = 0
+                    o.save_typetree(ctt)
+                    cam_cnt += 1
+                except Exception:
+                    pass
+        print(f"[Cameras] Disabled m_OcclusionCulling=0 on {cam_cnt} Cameras")
+
+        # 6b. Spawn Player (14887) & Default Pos (15572) cleanly outside X Mansion Gate facing North (+Z)
         gx, gy, gz = GATE_SPAWN_WORLD
         for gid in (14887, 15572):
             tfo = go_to_tf.get(gid)
@@ -894,29 +1045,157 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 tt["m_LocalPosition"] = {"x": gx, "y": gy, "z": gz}
                 tt["m_LocalRotation"] = {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}
                 tfo.save_typetree(tt)
-        print(f"[GateSpawn] Spawned Player (14887) & DefaultPos (15572) outside solid Mansion Gate @ {GATE_SPAWN_WORLD}")
+        print(f"[GateSpawn] Spawned Player (14887) & DefaultPos (15572) outside X Mansion Gate @ {GATE_SPAWN_WORLD}")
 
-        # Safe sb=0 standalone prop relocations (Village Houses go=178 + Red Plane 18386) -> ZERO culling/collider issues
+        # 6c. Carve open 7 crowded Downtown Skyscrapers cleanly (zero ghost colliders!)
+        cleared_gos = 0
+        for bgid in (1818, 1256, 3234, 6649, 5175, 10633, 8107):
+            cleared_gos += _set_active_recursive(bgid, False, disable_render_col=True)
+        print(f"[CityLayout] Cleared {cleared_gos} objects across 7 Downtown skyscrapers for X Auto Plaza & Boulevard")
+
+        # 6d. Mansion Open Center (remove middle Door_01 divider, slide Gate open, move Fountain aside, shuffle paired Furniture/Blocks)
+        for dgid in (11600, 15876):
+            _set_active_recursive(dgid, False, disable_render_col=True)
+        if 1290 in go_to_tf:  # Sliding Gate slightly open
+            tt = go_to_tf[1290].read_typetree()
+            tt["m_LocalPosition"] = {"x": -5.8, "y": 0.0, "z": -41.0}
+            go_to_tf[1290].save_typetree(tt)
+        if 12843 in go_to_tf:  # Move center Fountain_Water to west lawn so center driveway is wide open
+            tt = go_to_tf[12843].read_typetree()
+            tt["m_LocalPosition"] = {"x": -16.5, "y": 0.35, "z": -21.0}
+            go_to_tf[12843].save_typetree(tt)
+
+        mansion_name_to_gid: dict[str, int] = {}
+        if 17041 in go_to_tf:
+            q_m = [17041]
+            seen_m = set()
+            while q_m:
+                gid = q_m.pop(0)
+                if gid in seen_m or gid not in go_by_pid:
+                    continue
+                seen_m.add(gid)
+                nm = getattr(_read_safe(go_by_pid[gid]), "m_Name", "")
+                if nm and nm not in mansion_name_to_gid:
+                    mansion_name_to_gid[nm] = gid
+                tfo = go_to_tf.get(gid)
+                if tfo:
+                    for cp in getattr(_read_safe(tfo), "m_Children", []):
+                        ctfo = tf_by_pid.get(getattr(cp, "path_id", 0))
+                        if ctfo:
+                            cg = getattr(getattr(_read_safe(ctfo), "m_GameObject", None), "path_id", 0)
+                            if cg:
+                                q_m.append(cg)
+
+        furniture_deltas = {
+            "Furniture_Armchair_Lobby_living_room_1": (1.6, 0.0, -1.2),
+            "Furniture_Armchair_Lobby_living_room_2": (1.6, 0.0, 1.2),
+            "Furniture_Armchair_Lobby_living_room_3": (-1.5, 0.0, -1.2),
+            "Furniture_Armchair_Lobby_living_room_4": (-1.5, 0.0, 1.2),
+            "Furniture_L-sofa_Lobby_living_room": (1.4, 0.0, 0.8),
+            "Furniture_Centre_table_Lobby_living_room": (1.2, 0.0, 0.6),
+            "Furniture_Sofa_Lobby_living_room": (-1.2, 0.0, -0.8),
+            "Furniture_Coffee_table_Lobby_living_room": (-1.0, 0.0, -0.8),
+            "Furniture_Lion_statue_Lobby_living_room_1": (-2.4, 0.0, 1.5),
+            "Furniture_Lion_statue_Lobby_living_room_2": (2.4, 0.0, 1.5),
+            "Furniture_Planter_Portico_1": (-2.2, 0.0, -0.8),
+            "Furniture_Planter_Portico_2": (2.2, 0.0, -0.8),
+            "Furniture_Planter_Lobby_living_room_1": (-2.0, 0.0, 0.6),
+            "Furniture_Planter_Lobby_living_room_2": (2.0, 0.0, 0.6),
+            "Furniture_Sun_lounger_Pool_1": (-1.5, 0.0, 1.6),
+            "Furniture_Sun_lounger_Pool_2": (-0.5, 0.0, 1.6),
+            "Furniture_Sun_lounger_Pool_3": (0.5, 0.0, 1.6),
+            "Furniture_Sun_lounger_Pool_4": (1.5, 0.0, 1.6),
+            "Furniture_Sofa_Upper_hall_1": (-1.6, 0.0, -0.6),
+            "Furniture_Sofa_Upper_hall_2": (1.6, 0.0, 0.6),
+            "Furniture_Armchair_Upper_hall_1": (1.5, 0.0, 1.2),
+            "Furniture_Armchair_Upper_hall_2": (1.5, 0.0, -0.8),
+            "Furniture_Armchair_Upper_hall_5": (-1.5, 0.0, 1.2),
+            "Furniture_Armchair_Upper_hall_6": (-1.5, 0.0, -0.8),
+        }
+        shuf_cnt = 0
+        for fname, (dx, dy, dz) in furniture_deltas.items():
+            for nm in (fname, f"Block {fname}"):
+                gid = mansion_name_to_gid.get(nm)
+                tfo = go_to_tf.get(gid) if gid else None
+                if tfo:
+                    tt = tfo.read_typetree()
+                    lp = tt.get("m_LocalPosition", {"x": 0.0, "y": 0.0, "z": 0.0})
+                    tt["m_LocalPosition"] = {"x": lp["x"] + dx, "y": lp["y"] + dy, "z": lp["z"] + dz}
+                    tfo.save_typetree(tt)
+                    shuf_cnt += 1
+        print(f"[Mansion] Removed middle Door_01 divider, moved Fountain aside, & shuffled {shuf_cnt} paired Furniture/Block items")
+
+        # 6e. Activate 2 Gun-Wielding NPCs flanking Mansion Gate (Rhino Bodyguard 12587 + Black Panther Bodyguard 13304)
+        if 9627 in go_to_tf:
+            tt = go_to_tf[9627].read_typetree()
+            tt["m_LocalPosition"] = {"x": 1062.77, "y": 4.47, "z": -57.5}
+            go_to_tf[9627].save_typetree(tt)
+        for gid_pair, lx in [((3914, 12587), -6.5), ((3182, 13304), 6.5)]:
+            for gid in gid_pair:
+                tfo = go_to_tf.get(gid)
+                if tfo:
+                    tt = tfo.read_typetree()
+                    tt["m_LocalPosition"] = {"x": lx, "y": 0.0, "z": 0.0}
+                    tt["m_LocalRotation"] = _yaw_quat(180.0)
+                    tfo.save_typetree(tt)
+            _set_active_recursive(gid_pair[1], True, disable_render_col=False)
+        print("[Bodyguards] Enabled 2 armed Gun NPCs (Rhino + Black Panther) flanking X Mansion Gate")
+
+        # 6f. Relocate Petrol Pump (4627), 18 Terraced Houses (178), 3 Mystery Zones & Downtown Parked Vehicle Showcase Row
         moved_cnt = 0
-        new_placements = [
-            ((1120.0, 3.0, -310.0), (1.35, 2.30, 1.35)),
-            ((1174.0, 2.0, -354.0), (1.40, 2.55, 1.40)),
-            ((848.0, 5.5, -245.0), (1.20, 2.05, 1.20)),
-            ((942.0, 5.5, -355.0), (1.25, 1.90, 1.25)),
-            ((710.0, 6.2, -165.0), (1.30, 2.15, 1.30)),
-            ((1045.0, 4.5, -185.0), (1.15, 1.80, 1.15)),
-            ((1340.0, 2.0, -210.0), (1.35, 2.20, 1.35)),
-            ((1365.0, 2.0, -110.0), (1.30, 1.95, 1.30)),
-            ((575.0, 8.0, -215.0), (1.10, 1.45, 1.10)),
-            ((630.0, 6.8, -145.0), (1.25, 1.75, 1.25)),
-        ]
-        if 18386 in go_to_tf:
-            tfo = go_to_tf[18386]
-            tt = tfo.read_typetree()
-            tt["m_LocalPosition"] = {"x": -810.0, "y": 11.5, "z": -590.0}
-            tfo.save_typetree(tt)
+        if 4627 in go_to_tf:  # Petrol Pump right inside Downtown X Plaza
+            tt = go_to_tf[4627].read_typetree()
+            tt["m_LocalPosition"] = {"x": 976.0, "y": 4.5, "z": -188.0}
+            tt["m_LocalRotation"] = _yaw_quat(90.0)
+            go_to_tf[4627].save_typetree(tt)
             moved_cnt += 1
 
+        # Parked Showcase Vehicle Lineup in Downtown X Auto & Air Plaza (straight clean line along z=-152!)
+        vehicle_spots = [
+            # (gid, local_pos, yaw_deg) — Show SUV parent is New Garage (700.07, 7.76, 336.0)
+            (5124, (259.93, -3.16, -484.0), 180.0),   # Show SUV -> world (960.0, 4.6, -148.0)
+            (15549, (938.0, 5.2, -152.0), 180.0),     # Helicopter (1)
+            (15828, (914.0, 5.5, -152.0), 180.0),     # Aircraft Rocket (F22)
+            (16643, (892.0, 5.5, -152.0), 180.0),     # Aircraft BX-2
+            (16654, (870.0, 5.3, -152.0), 180.0),     # Aircraft ArcadePropelled (1)
+            (15829, (986.0, 5.5, -122.0), 210.0),     # Aircraft Rocket (1)
+            (18386, (-810.0, 11.5, -618.0), 90.0),    # Red Plane at Mystery Airport Outpost
+        ]
+        for vgid, vpos, vyaw in vehicle_spots:
+            tfo = go_to_tf.get(vgid)
+            if tfo:
+                tt = tfo.read_typetree()
+                tt["m_LocalPosition"] = {"x": vpos[0], "y": vpos[1], "z": vpos[2]}
+                tt["m_LocalRotation"] = _yaw_quat(vyaw)
+                tfo.save_typetree(tt)
+                moved_cnt += 1
+
+        # All 18 Terraced Houses (go=178) -> Downtown Boulevard + Coastal Avenue + 3 Mystery Zones
+        house_placements = [
+            # 5 Downtown X Plaza Shops & Villas
+            ((865.0, 5.5, -198.0), (1.35, 2.25, 1.35), 0.0),
+            ((895.0, 5.5, -198.0), (1.30, 1.95, 1.30), 0.0),
+            ((925.0, 5.5, -198.0), (1.35, 2.40, 1.35), 0.0),
+            ((955.0, 5.5, -198.0), (1.25, 1.85, 1.25), 0.0),
+            ((890.0, 5.5, -35.0), (1.35, 2.15, 1.35), 90.0),
+            # 4 Coastal X-Beachfront Villas
+            ((1135.0, 3.8, -42.0), (1.25, 1.80, 1.25), -90.0),
+            ((1160.0, 3.8, -15.0), (1.30, 2.05, 1.30), -90.0),
+            ((1340.0, 2.2, -195.0), (1.35, 2.20, 1.35), 180.0),
+            ((1365.0, 2.2, -110.0), (1.30, 1.95, 1.30), 90.0),
+            # 3 Mystery Zone 1: Secret Cave Lab Outpost near Cave Entry (-344.8, 13.9, 88.8)
+            ((-322.0, 13.5, 76.0), (1.35, 2.10, 1.35), -90.0),
+            ((-368.0, 13.5, 74.0), (1.35, 1.85, 1.35), 90.0),
+            ((-345.0, 13.5, 114.0), (1.40, 2.40, 1.40), 180.0),
+            # 3 Mystery Zone 2: West Desert Ghost Outpost (575, 8.0, -215)
+            ((575.0, 8.0, -215.0), (1.25, 1.75, 1.25), 45.0),
+            ((602.0, 7.6, -215.0), (1.30, 2.00, 1.30), 135.0),
+            ((588.0, 7.8, -190.0), (1.25, 1.65, 1.25), 0.0),
+            # 3 Mystery Zone 3: Secret Airport Hangar Village (-810, 11.5, -590)
+            ((-785.0, 11.5, -590.0), (1.30, 1.90, 1.30), -90.0),
+            ((-835.0, 11.5, -590.0), (1.30, 2.15, 1.30), 90.0),
+            ((-810.0, 11.5, -565.0), (1.35, 2.30, 1.35), 180.0),
+        ]
         if 178 in go_to_tf:
             t178 = _read_safe(go_to_tf[178])
             for idx, cp in enumerate(getattr(t178, "m_Children", [])):
@@ -924,16 +1203,35 @@ def patch_datapack_unity3d(dp_path: Path, data_dir: Path, voices_dir: Path, bran
                 if not tfo:
                     continue
                 tt = tfo.read_typetree()
-                if idx < len(new_placements):
-                    pos, scl = new_placements[idx]
-                    tt["m_LocalPosition"] = {"x": pos[0], "y": pos[1], "z": pos[2]}
-                    tt["m_LocalScale"] = {"x": scl[0], "y": scl[1], "z": scl[2]}
-                else:
-                    lp = tt.get("m_LocalPosition", {"x": 0.0, "y": 10.0, "z": 1500.0})
-                    tt["m_LocalPosition"] = {"x": lp["x"] + (idx % 3 - 1) * 18.0, "y": lp["y"], "z": lp["z"] + 25.0}
+                pos, scl, vyaw = house_placements[idx % len(house_placements)]
+                tt["m_LocalPosition"] = {"x": pos[0], "y": pos[1], "z": pos[2]}
+                tt["m_LocalScale"] = {"x": scl[0], "y": scl[1], "z": scl[2]}
+                tt["m_LocalRotation"] = _yaw_quat(vyaw)
                 tfo.save_typetree(tt)
                 moved_cnt += 1
-        print(f"[Props] Safely placed {moved_cnt} sb=0 standalone Village/Airport objects")
+        print(f"[WorldLayout] Relocated {moved_cnt} PetrolPump/ShowcaseVehicles/TerracedHouses/MysteryZones")
+
+        # 6g. Boost Dialogue AudioSources & keep City Ambient Sound calm
+        boosted_as = 0
+        dialogue_gos = {12306, 12451, 5080, 8888, 3610, 8999, 1686}
+        for pid, o in l1.objects.items():
+            if o.type.name == "AudioSource":
+                try:
+                    att = o.read_typetree()
+                    gpid = att.get("m_GameObject", {}).get("m_PathID", 0)
+                    if gpid in dialogue_gos:
+                        att["m_Volume"] = 1.0
+                        if "MaxDistance" in att:
+                            att["MaxDistance"] = 80.0
+                        o.save_typetree(att)
+                        boosted_as += 1
+                    elif gpid == 3754:  # City Ambient Sound
+                        att["m_Volume"] = 0.20
+                        att["Loop"] = 1
+                        o.save_typetree(att)
+                except Exception:
+                    pass
+        print(f"[AudioSources] Boosted {boosted_as} character/story AudioSources + calmed City Ambient Sound")
 
         # Subtle Golden-Hour Sunset atmosphere on Directional Light (level1[42054])
         sun = l1.objects.get(42054)
