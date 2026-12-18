@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Deep capability test: Map Ground/Terrain/Roads/TrafficWaypoints, all Character SkinnedMeshes/UVs/Textures, Lighting/Skybox, and untouched TV/Vehicle/Landmark textures."""
+"""Focused Build-4 inspection:
+1. Full Building City (sa1[568]) gridded PNG + UV/slot mapping + GunShop Screen
+2. AudioClip/AudioSource/MonoBehaviour wiring for Ambient, Talk, Chhotu, Sherni, Car, Story Narration
+3. Full Sheru Bhai Mansion (17041) hierarchy (sofas, gate objects, middle divider wall)
+4. Standalone sb=0 buildings/landmarks/Mystery Place objects + Showroom/Vehicle prefabs/spots
+5. Street NPCs, Guards, Bodyguards, Weapon NPCs & textures
+"""
 
 from __future__ import annotations
 
-import struct
+import json
 from pathlib import Path
-
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 import UnityPy
 
 
@@ -26,247 +31,194 @@ def deref_pptr(p):
         return None
 
 
-def get_comp_objs(go):
-    res = []
-    for cpptr in getattr(go, "m_Component", []):
-        p = getattr(cpptr, "component", cpptr)
-        cobj = deref_pptr(p)
-        if cobj:
-            res.append(cobj)
-    return res
-
-
-def read_mesh_info(env, mobj):
-    """Read vertex positions + UVs cleanly from streamData or m_VertexData."""
-    try:
-        md = mobj.read()
-        vd = getattr(md, "m_VertexData", None)
-        sd = getattr(md, "m_StreamData", None)
-        subs = getattr(md, "m_SubMeshes", [])
-        if not vd:
-            return None
-        vcount = int(getattr(vd, "m_VertexCount", 0))
-        data = bytes(getattr(vd, "m_DataSize", b"") or b"")
-        if (not data) and sd:
-            spath = getattr(sd, "path", "")
-            soff = int(getattr(sd, "offset", 0))
-            ssize = int(getattr(sd, "size", 0))
-            sname = spath.split("/")[-1] if spath else ""
-            sf = env.file.files.get(sname) or env.file.files.get(spath)
-            if sf:
-                if hasattr(sf, "read_bytes"):
-                    sf.Position = soff
-                    data = sf.read_bytes(ssize)
-                elif hasattr(sf, "save"):
-                    data = sf.save()[soff : soff + ssize]
-        if not data or vcount <= 0:
-            return {"vcount": vcount, "subs": len(subs), "stream": False}
-
-        chans = getattr(vd, "m_Channels", [])
-        streams = getattr(vd, "m_Streams", [])
-        stride = int(getattr(streams[0], "stride", 0)) if streams else 0
-        if stride <= 0:
-            fsz = {0: 4, 1: 2, 2: 1, 3: 1, 4: 2, 5: 2, 6: 1, 7: 1, 8: 2, 9: 2, 10: 4, 11: 4}
-            stride = max(
-                (getattr(c, "offset", 0) + (getattr(c, "dimension", 0) & 0xF) * fsz.get(getattr(c, "format", 0), 4))
-                for c in chans
-                if (getattr(c, "dimension", 0) & 0xF) > 0 and getattr(c, "stream", 0) == 0
-            )
-        pos_off = getattr(chans[0], "offset", 0) if chans else 0
-        uv_ch = chans[4] if len(chans) > 4 and (getattr(chans[4], "dimension", 0) & 0xF) >= 2 else None
-        mn = [1e9, 1e9, 1e9]
-        mx = [-1e9, -1e9, -1e9]
-        for vi in range(0, vcount, max(1, vcount // 200)):
-            if vi * stride + pos_off + 12 <= len(data):
-                x, y, z = struct.unpack_from("<fff", data, vi * stride + pos_off)
-                if x < mn[0]: mn[0] = x
-                if y < mn[1]: mn[1] = y
-                if z < mn[2]: mn[2] = z
-                if x > mx[0]: mx[0] = x
-                if y > mx[1]: mx[1] = y
-                if z > mx[2]: mx[2] = z
-        uvs = []
-        if uv_ch and getattr(uv_ch, "stream", 0) == 0:
-            uoff = getattr(uv_ch, "offset", 0)
-            ufmt = getattr(uv_ch, "format", 0)
-            if ufmt == 0:
-                for vi in range(0, vcount, max(1, vcount // 1200)):
-                    if vi * stride + uoff + 8 <= len(data):
-                        uvs.append(struct.unpack_from("<ff", data, vi * stride + uoff))
-            elif ufmt == 1:
-                for vi in range(0, vcount, max(1, vcount // 1200)):
-                    if vi * stride + uoff + 4 <= len(data):
-                        uvs.append(struct.unpack_from("<ee", data, vi * stride + uoff))
-        return {"vcount": vcount, "subs": len(subs), "mn": mn, "mx": mx, "uvs": uvs, "stream": True}
-    except Exception as e:
-        return {"err": str(e)}
+def dump_tree_dict(val, depth=0):
+    if depth > 4:
+        return "..."
+    if isinstance(val, dict):
+        if "m_FileID" in val and "m_PathID" in val:
+            return f"PPtr(f={val['m_FileID']},pid={val['m_PathID']})"
+        return {k: dump_tree_dict(v, depth + 1) for k, v in val.items()}
+    if isinstance(val, list):
+        return [dump_tree_dict(v, depth + 1) for v in val[:25]]
+    if isinstance(val, (bytes, bytearray)):
+        return f"<bytes:{len(val)}>"
+    return val
 
 
 def main():
     out_dir = Path("inspect_v1_out")
-    char_dir = out_dir / "chars_and_uv"
-    extra_dir = out_dir / "extra_textures"
-    char_dir.mkdir(parents=True, exist_ok=True)
-    extra_dir.mkdir(parents=True, exist_ok=True)
+    tex_dir = out_dir / "b4_textures"
+    tex_dir.mkdir(parents=True, exist_ok=True)
     out = []
 
-    env_d = UnityPy.load("v1_data/data.unity3d")
-    sa0 = env_d.file.files.get("sharedassets0.assets")
     env = UnityPy.load("v1_data/datapack.unity3d")
     l1 = env.file.files.get("level1")
     sa1 = env.file.files.get("sharedassets1.assets")
+    res = env.file.files.get("resources.assets")
 
+    # 1. Export full 2048x2048 Building City (sa1[568]) with 128px numbered grid + Building Town GPT + GunShop Screen
+    for pid, fname in [(568, "building_city_grid.png"), (435, "building_town_gpt.png"), (357, "gunshop_screen.png")]:
+        o = sa1.objects.get(pid)
+        if o:
+            d = read_safe(o)
+            if d:
+                im = d.image.convert("RGBA")
+                if pid == 568:
+                    draw = ImageDraw.Draw(im)
+                    w, h = im.size
+                    for x in range(0, w, 128):
+                        draw.line([(x, 0), (x, h)], fill=(255, 40, 40, 220), width=2)
+                        draw.text((x + 4, 4), str(x), fill=(255, 255, 0, 255))
+                        draw.text((x + 4, h // 2 + 4), str(x), fill=(255, 255, 0, 255))
+                    for y in range(0, h, 128):
+                        draw.line([(0, y), (w, y)], fill=(40, 255, 40, 220), width=2)
+                        draw.text((4, y + 4), str(y), fill=(255, 255, 0, 255))
+                        draw.text((w // 2 + 4, y + 4), str(y), fill=(255, 255, 0, 255))
+                im.save(tex_dir / fname)
+
+    # Index level1 GameObjects & Transforms
     gos = {pid: read_safe(o) for pid, o in l1.objects.items() if o.type.name == "GameObject"}
     tfs = {pid: read_safe(o) for pid, o in l1.objects.items() if o.type.name in ("Transform", "RectTransform")}
-    go_to_tf = {getattr(getattr(tf, "m_GameObject", None), "path_id", 0): pid for pid, tf in tfs.items()}
-    tf_parent = {pid: getattr(getattr(tf, "m_Father", None), "path_id", 0) for pid, tf in tfs.items() if tf}
+    go_to_tf = {}
+    tf_parent = {}
+    tf_children = {}
+    for pid, td in tfs.items():
+        if not td:
+            continue
+        gp = getattr(getattr(td, "m_GameObject", None), "path_id", 0)
+        if gp:
+            go_to_tf[gp] = pid
+        par = getattr(getattr(td, "m_Father", None), "path_id", 0)
+        tf_parent[pid] = par
+        tf_children[pid] = [getattr(c, "path_id", 0) for c in getattr(td, "m_Children", [])]
 
-    def dump_children(gpid, label, limit=40):
-        out.append(f"\n=== {label} (go={gpid}) ===")
-        tf = tfs.get(go_to_tf.get(gpid, 0))
-        if not tf:
-            out.append("  not found")
+    def go_name(gid):
+        g = gos.get(gid)
+        return getattr(g, "m_Name", f"?{gid}") if g else f"?{gid}"
+
+    def world_pos(tf_pid):
+        x, y, z = 0.0, 0.0, 0.0
+        cur = tf_pid
+        seen = set()
+        while cur and cur in tfs and cur not in seen:
+            seen.add(cur)
+            lp = getattr(tfs[cur], "m_LocalPosition", None)
+            if lp:
+                x += float(getattr(lp, "x", 0.0))
+                y += float(getattr(lp, "y", 0.0))
+                z += float(getattr(lp, "z", 0.0))
+            cur = tf_parent.get(cur, 0)
+        return (round(x, 2), round(y, 2), round(z, 2))
+
+    # 2. AudioClips & MonoBehaviours + AudioSources check
+    out.append("=== AUDIO CLIPS IN SA1 ===")
+    for pid, o in sa1.objects.items():
+        if o.type.name == "AudioClip":
+            tt = o.read_typetree()
+            mr = tt.get("m_Resource", {})
+            out.append(
+                f"  sa1[{pid}] '{tt.get('m_Name')}' len={tt.get('m_Length', 0):.2f}s "
+                f"ch={tt.get('m_Channels')} hz={tt.get('m_Frequency')} bits={tt.get('m_BitsPerSample')} "
+                f"fmt={tt.get('m_CompressionFormat')} load={tt.get('m_LoadType')} preload={tt.get('m_PreloadAudioData')} "
+                f"off={mr.get('m_Offset')} sz={mr.get('m_Size')}"
+            )
+
+    out.append("\n=== AUDIO-RELATED GAMEOBJECTS & MONOBEHAVIOURS IN LEVEL1 ===")
+    interesting_names = ("ambient", "talk", "chhotu", "sherni", "greet", "voice", "story", "narration", "car", "guard", "bodyguard", "npc", "player", "gun shop", "gunshop")
+    for gid, g in gos.items():
+        if not g:
+            continue
+        nm = getattr(g, "m_Name", "")
+        nl = nm.lower()
+        if any(k in nl for k in interesting_names):
+            comps = []
+            for cpptr in getattr(g, "m_Component", []):
+                cobj = deref_pptr(getattr(cpptr, "component", cpptr))
+                if not cobj:
+                    continue
+                if cobj.type.name == "AudioSource":
+                    att = cobj.read_typetree()
+                    comps.append(f"AudioSource(clip={att.get('m_audioClip')}, playOnAwake={att.get('m_PlayOnAwake')}, loop={att.get('m_Loop')}, vol={att.get('m_Volume')})")
+                elif cobj.type.name == "MonoBehaviour":
+                    mtt = cobj.read_typetree()
+                    keys = [f"{k}={v}" for k, v in mtt.items() if k not in ("m_ObjectHideFlags", "m_CorrespondingSourceObject", "m_PrefabInstance", "m_PrefabAsset", "m_GameObject", "m_Enabled", "m_Script", "m_EditorHideFlags", "m_EditorClassIdentifier")]
+                    scr = deref_pptr(getattr(read_safe(cobj), "m_Script", None))
+                    snm = getattr(read_safe(scr), "m_Name", "?") if scr else "?"
+                    comps.append(f"MB[{snm}]: " + ", ".join(keys[:12]))
+            if comps:
+                tfp = go_to_tf.get(gid, 0)
+                out.append(f"  go={gid} '{nm}' act={getattr(g, 'm_IsActive', True)} pos={world_pos(tfp)}")
+                for c in comps:
+                    out.append(f"    {c[:240]}")
+
+    # 3. Full Mansion (17041) hierarchy
+    out.append("\n=== MANSION (go=17041) FULL HIERARCHY ===")
+    def dump_subtree(gid, indent=0, max_depth=5):
+        if indent > max_depth or gid not in gos:
             return
-        for idx, ch in enumerate(getattr(tf, "m_Children", [])[:limit]):
-            ctf = tfs.get(getattr(ch, "path_id", 0))
-            if not ctf:
-                continue
-            cgid = getattr(getattr(ctf, "m_GameObject", None), "path_id", 0)
-            cgo = gos.get(cgid)
-            p = ctf.m_LocalPosition
-            comps = [c.type.name for c in get_comp_objs(cgo)]
-            extra = ""
-            for co in get_comp_objs(cgo):
-                if co.type.name == "MeshFilter":
-                    mobj = deref_pptr(getattr(read_safe(co), "m_Mesh", None))
-                    if mobj:
-                        mi = read_mesh_info(env, mobj)
-                        extra += f" mesh={mobj.assets_file.name}[{mobj.path_id}](vc={mi.get('vcount') if mi else '?'},mn={mi.get('mn') if mi else '?'})"
-                elif co.type.name == "MeshRenderer":
-                    sb = getattr(read_safe(co), "m_StaticBatchInfo", None)
-                    if sb:
-                        extra += f" sb=({getattr(sb,'firstSubMesh',0)},{getattr(sb,'subMeshCount',0)})"
-                elif co.type.name == "Terrain":
-                    td = deref_pptr(getattr(read_safe(co), "m_TerrainData", None))
-                    extra += f" TERRAIN({getattr(read_safe(td),'m_Name','?')})"
-            out.append(f"  [{idx}] go={cgid} {getattr(cgo,'m_Name','?')!r} act={getattr(cgo,'m_IsActive',None)} pos=({p.x:.1f},{p.y:.1f},{p.z:.1f}) comps={comps}{extra}")
+        g = gos[gid]
+        tfp = go_to_tf.get(gid, 0)
+        lp = getattr(tfs[tfp], "m_LocalPosition", None) if tfp in tfs else None
+        lps = f"({lp.x:.2f},{lp.y:.2f},{lp.z:.2f})" if lp else "?"
+        ctypes = []
+        for cpptr in getattr(g, "m_Component", []):
+            cobj = deref_pptr(getattr(cpptr, "component", cpptr))
+            if cobj and cobj.type.name != "Transform":
+                ctypes.append(cobj.type.name)
+        out.append(f"{'  '*indent}- go={gid} '{getattr(g,'m_Name','')}' act={getattr(g,'m_IsActive',True)} lpos={lps} wpos={world_pos(tfp)} comps={ctypes}")
+        for cp in tf_children.get(tfp, []):
+            if cp in tfs:
+                cg = getattr(getattr(tfs[cp], "m_GameObject", None), "path_id", 0)
+                if cg:
+                    dump_subtree(cg, indent + 1, max_depth)
 
-    # 1. Ground, Water, Fences & buildings, Roads sample, Traffic, NPC Spawners, Minimap Places
-    for gid, lbl, lim in [
-        (12312, "MAP GROUND", 40),
-        (12304, "MAP WATER", 20),
-        (12310, "MAP FENCES & BUILDINGS", 40),
-        (12305, "ROADS AND RAIL (first 25)", 25),
-        (3995, "MINIMAP PLACES", 35),
-        (16738, "AI CAR SPAWN TRAFFIC", 20),
-        (12558, "NPC MANAGER NEW", 20),
-        (7426, "CUSTOM NPC SPAWNER", 25),
-        (9252, "MOD NPC SPAWNER", 25),
-        (4464, "CUSTOM NPC TEMPLATES", 25),
-        (10858, "MAP AI", 25),
-        (8972, "TRAIN RAIL PATH", 20),
-    ]:
-        dump_children(gid, lbl, lim)
+    dump_subtree(17041, max_depth=4)
 
-    # Check if ANY TerrainData object exists in level1 or sa1
-    out.append("\n=== TERRAIN / SKYBOX / DIRECTIONAL LIGHT ===")
-    for afn, af in [("level1", l1), ("sa1", sa1)]:
-        for pid, o in af.objects.items():
-            if o.type.name in ("TerrainData", "Terrain", "RenderSettings", "Light"):
+    # Also World/Sherni Spots, World/Chhota Sheru Spots, Sitting/Chairs/Gates near Mansion
+    out.append("\n=== ALL SPOTS / SEATING / DOORS NEAR MANSION (x:990..1120, z:-120..40) ===")
+    for gid, g in gos.items():
+        if not g:
+            continue
+        tfp = go_to_tf.get(gid, 0)
+        wx, wy, wz = world_pos(tfp)
+        if 990 <= wx <= 1120 and -120 <= wz <= 40:
+            nm = getattr(g, "m_Name", "")
+            if any(k in nm.lower() for k in ("sofa", "chair", "sit", "throne", "bench", "table", "wall", "gate", "door", "pillar", "spot", "car", "guard", "fountain", "bed", "div", "fence", "flower", "pot", "plant")):
+                out.append(f"  go={gid} '{nm}' act={getattr(g,'m_IsActive',True)} w=({wx},{wy},{wz})")
+
+    # 4. Standalone vehicles, parked cars, Showroom, Airport, Cave, Mystery Places candidates
+    out.append("\n=== VEHICLES & MYSTERY LANDMARK CANDIDATES IN LEVEL1 ===")
+    for gid, g in gos.items():
+        if not g:
+            continue
+        nm = getattr(g, "m_Name", "")
+        nl = nm.lower()
+        if any(k in nl for k in ("rolls", "vagon", "housecarspot", "showroom", "garage", "cave", "stunt", "mega ramp", "wall of death", "aircraft", "helicopter", "jetski", "police", "car ", "car_", "bike", "tank", "bodyguard", "guard", "enemy")):
+            tfp = go_to_tf.get(gid, 0)
+            ctypes = [cobj.type.name for cpptr in getattr(g, "m_Component", []) if (cobj := deref_pptr(getattr(cpptr, "component", cpptr))) and cobj.type.name != "Transform"]
+            out.append(f"  go={gid} '{nm}' act={getattr(g,'m_IsActive',True)} w={world_pos(tfp)} comps={ctypes}")
+
+    # 5. Resources.assets prefabs/vehicles & textures (to see all NPC & car textures + SpawnVehicles/Cars prefabs)
+    if res:
+        out.append("\n=== RESOURCES.ASSETS GAMEOBJECTS & NPC/CAR TEXTURES ===")
+        res_gos = [read_safe(o).m_Name for o in res.objects.values() if o.type.name == "GameObject" and read_safe(o)]
+        out.append(f"  Total res GameObjects: {len(res_gos)} sample={res_gos[:80]}")
+        for pid, o in res.objects.items():
+            if o.type.name == "Texture2D":
                 d = read_safe(o)
-                if o.type.name == "Light":
-                    gpid = getattr(getattr(d, "m_GameObject", None), "path_id", 0)
-                    c = getattr(d, "m_Color", None)
-                    cs = f"rgba({c.r:.2f},{c.g:.2f},{c.b:.2f},{c.a:.2f})" if c else ""
-                    out.append(f"  {afn}[{pid}] Light go={gpid}({getattr(gos.get(gpid),'m_Name','?')}) col={cs} int={getattr(d,'m_Intensity',None)}")
-                elif o.type.name == "RenderSettings":
-                    sky = deref_pptr(getattr(d, "m_SkyboxMaterial", None))
-                    sd = read_safe(sky) if sky else None
-                    out.append(f"  {afn}[{pid}] RenderSettings skybox={getattr(sd,'m_Name',None)!r} ambientMode={getattr(d,'m_AmbientMode',None)} fog={getattr(d,'m_Fog',None)}")
-                else:
-                    out.append(f"  {afn}[{pid}] {o.type.name} {getattr(d,'m_Name',None)!r}")
+                if d and any(k in (d.m_Name or "").lower() for k in ("char", "npc", "monkey", "woman", "suit", "lion", "tiger", "fox", "donkey", "poodle", "snake", "elephant", "bear", "panda", "wolf", "rhino", "panther", "guard", "car", "bike", "rolls", "jesco", "hurakan", "svz", "terzio")):
+                    out.append(f"  res[{pid}] {d.m_Width}x{d.m_Height} '{d.m_Name}'")
 
-    # 2. All SkinnedMeshRenderer characters & their Material -> Texture2D + UV overlay PNGs
-    out.append("\n=== CHARACTER SKINNED MESHES, MATERIALS & TEXTURES ===")
-    saved_tex = set()
-    for pid, o in l1.objects.items():
-        if o.type.name != "SkinnedMeshRenderer":
-            continue
-        d = read_safe(o)
-        if not d:
-            continue
-        gpid = getattr(getattr(d, "m_GameObject", None), "path_id", 0)
-        go = gos.get(gpid)
-        gname = getattr(go, "m_Name", "?")
-        mobj = deref_pptr(getattr(d, "m_Mesh", None))
-        mi = read_mesh_info(env, mobj) if mobj else None
-        mats_info = []
-        for mp in getattr(d, "m_Materials", []):
-            mo = deref_pptr(mp)
-            md = read_safe(mo) if mo else None
-            if not md:
-                continue
-            texs = []
-            se = getattr(md, "m_SavedProperties", None)
-            if se:
-                for k, v in getattr(se, "m_TexEnvs", []):
-                    to = deref_pptr(getattr(v, "m_Texture", None))
-                    td = read_safe(to) if to else None
-                    if to and to.type.name == "Texture2D" and td:
-                        tname = getattr(td, "m_Name", "?")
-                        afname = to.assets_file.name
-                        texs.append(f"{k}:{tname}({afname}[{to.path_id}],{getattr(td,'m_Width',0)}x{getattr(td,'m_Height',0)})")
-                        if to.path_id not in saved_tex and getattr(td, "m_Width", 0) >= 64:
-                            saved_tex.add(to.path_id)
-                            try:
-                                im = td.image.convert("RGBA")
-                                safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in tname)[:35]
-                                im.save(char_dir / f"{afname}_{to.path_id}_{safe}.png")
-                                # Also save UV dots preview if UVs available
-                                if mi and mi.get("uvs"):
-                                    ov = im.copy()
-                                    dr = ImageDraw.Draw(ov)
-                                    w, h = ov.size
-                                    for u, vv in mi["uvs"]:
-                                        px = int((u % 1.0) * w)
-                                        py = int((1.0 - (vv % 1.0)) * h)
-                                        dr.ellipse([px - 1, py - 1, px + 1, py + 1], fill=(0, 255, 128, 220))
-                                    ov.save(char_dir / f"UV_{afname}_{to.path_id}_{safe}.png")
-                            except Exception:
-                                pass
-            mats_info.append(f"{md.m_Name!r}{texs[:3]}")
-        # Parent name
-        tpid = go_to_tf.get(gpid, 0)
-        ptf = tfs.get(tf_parent.get(tpid, 0))
-        pname = getattr(gos.get(getattr(getattr(ptf, "m_GameObject", None), "path_id", 0)), "m_Name", "") if ptf else ""
-        out.append(f"  SMR go={gpid}({pname}/{gname}) mesh={getattr(read_safe(mobj),'m_Name','?') if mobj else '?'}(vc={mi.get('vcount') if mi else '?'},bones={len(getattr(d,'m_Bones',[]))}) mats={mats_info[:2]}")
-
-    # 3. Export extra untouched world/TV/character/UI textures for Build 3 review
-    out.append("\n=== OTHER CUSTOMIZABLE TEXTURES (TV / CARS / SHOWROOM / STADIUM / CHARS / BANK / ROAD) ===")
-    for afn, af in [("sharedassets0.assets", sa0), ("sharedassets1.assets", sa1)]:
-        if not af:
-            continue
-        for pid, o in af.objects.items():
-            if o.type.name != "Texture2D":
-                continue
+    # 6. Check all textures in sa1 related to NPCs, Characters, Buildings, City
+    out.append("\n=== SA1 CHAR / NPC / GUARD / VEHICLE TEXTURES ===")
+    for pid, o in sa1.objects.items():
+        if o.type.name == "Texture2D":
             d = read_safe(o)
-            if not d:
-                continue
-            nl = (d.m_Name or "").lower()
-            if any(k in nl for k in ("neelami news", "bankcard", "chhotu", "panda", "tiger", "panther", "wolf", "fox", "elephant", "rhino", "sherni", "suit ", "dress up", "showroom", "stadium", "school_", "road", "jetski", "whats new", "car_", "g_wagon", "gwagon", "rolls")):
-                out.append(f"  {afn}[{pid}] {d.m_Width}x{d.m_Height} fmt={d.m_TextureFormat} {d.m_Name!r}")
-                if any(k in nl for k in ("suit white gold", "sherni_basecolor", "tiger_basecolor", "black panther", "panda", "chhotu sheru", "chhotu story 3", "bankcard", "neelami news - car", "neelami news - jet", "showroom_surfaces", "stadium_surfaces")):
-                    try:
-                        im = d.image.convert("RGBA")
-                        if max(im.size) > 512:
-                            im.thumbnail((512, 512))
-                        safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in d.m_Name)[:40]
-                        im.save(extra_dir / f"{afn}_{pid}_{safe}.png")
-                    except Exception:
-                        pass
+            if d and any(k in (d.m_Name or "").lower() for k in ("npc", "guard", "char", "woman", "monkey", "snake", "panda", "bear", "elephant", "sherni", "tiger", "wolf", "rhino", "panther", "lion", "dress", "building", "gunshop", "poster", "tv", "news")):
+                out.append(f"  sa1[{pid}] {d.m_Width}x{d.m_Height} '{d.m_Name}'")
 
-    (out_dir / "v1_deep_capabilities.txt").write_text("\n".join(out), encoding="utf-8")
-    print(f"Wrote v1_deep_capabilities.txt ({len(out)} lines)")
+    (out_dir / "b4_deep_inspect.txt").write_text("\n".join(out), encoding="utf-8")
+    print(f"Wrote b4_deep_inspect.txt ({len(out)} lines)")
 
 
 if __name__ == "__main__":
