@@ -136,15 +136,18 @@ def main():
                 cobj = deref_pptr(getattr(cpptr, "component", cpptr))
                 if not cobj:
                     continue
-                if cobj.type.name == "AudioSource":
-                    att = cobj.read_typetree()
-                    comps.append(f"AudioSource(clip={att.get('m_audioClip')}, playOnAwake={att.get('m_PlayOnAwake')}, loop={att.get('m_Loop')}, vol={att.get('m_Volume')})")
-                elif cobj.type.name == "MonoBehaviour":
-                    mtt = cobj.read_typetree()
-                    keys = [f"{k}={v}" for k, v in mtt.items() if k not in ("m_ObjectHideFlags", "m_CorrespondingSourceObject", "m_PrefabInstance", "m_PrefabAsset", "m_GameObject", "m_Enabled", "m_Script", "m_EditorHideFlags", "m_EditorClassIdentifier")]
-                    scr = deref_pptr(getattr(read_safe(cobj), "m_Script", None))
-                    snm = getattr(read_safe(scr), "m_Name", "?") if scr else "?"
-                    comps.append(f"MB[{snm}]: " + ", ".join(keys[:12]))
+                try:
+                    if cobj.type.name == "AudioSource":
+                        att = cobj.read_typetree()
+                        comps.append(f"AudioSource(clip={att.get('m_audioClip')}, playOnAwake={att.get('m_PlayOnAwake')}, loop={att.get('m_Loop')}, vol={att.get('m_Volume')})")
+                    elif cobj.type.name == "MonoBehaviour":
+                        scr = deref_pptr(getattr(read_safe(cobj), "m_Script", None))
+                        snm = getattr(read_safe(scr), "m_Name", "?") if scr else "?"
+                        mtt = cobj.read_typetree()
+                        keys = [f"{k}={v}" for k, v in mtt.items() if k not in ("m_ObjectHideFlags", "m_CorrespondingSourceObject", "m_PrefabInstance", "m_PrefabAsset", "m_GameObject", "m_Enabled", "m_Script", "m_EditorHideFlags", "m_EditorClassIdentifier")]
+                        comps.append(f"MB[{snm}]: " + ", ".join(keys[:12]))
+                except Exception as e:
+                    comps.append(f"{cobj.type.name}(err={e})")
             if comps:
                 tfp = go_to_tf.get(gid, 0)
                 out.append(f"  go={gid} '{nm}' act={getattr(g, 'm_IsActive', True)} pos={world_pos(tfp)}")
