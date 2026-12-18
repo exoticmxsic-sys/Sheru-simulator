@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import struct
 import wave
 from pathlib import Path
@@ -37,11 +38,11 @@ META_V39_REPLACEMENTS = {
     "https://www.instagram.com/skoraxgames/?hl=en":
         "https://XSUPREME.world/x-city               ",
     "https://www.youtube.com/@Skorax":
-        "https://XSUPREME.world/xllc    ",
+        "http://youtube.com/@xcraftzhindi",
     "https://www.youtube.com/@skorax":
-        "https://XSUPREME.world/xllc    ",
+        "http://youtube.com/@xcraftzhindi",
     "ca-app-pub-5187405522559087~9637334674":
-        "ca-app-pub-3940256099942544~3347511713",
+        "ca-app-pub-8638743912680638~8419000625",
     "Sheru Bhai Life v.5": "Sheru Simulator X1 ",
     "Sheru Bhai Life v.2": "Sheru Simulator X  ",
     "PLAY SHERU BHAI LIFE SIMULATOR": "PLAY SHERU SIMULATOR BY X     ",
@@ -90,11 +91,11 @@ META_V39_REPLACEMENTS = {
     "{0} Bhai hi jeetega!": "{0} Squad jeetega!  ",
 }
 
-# Build 6: Sheru Bhai Mansion relocated to Verified 0-Road-Hit Flat Plot (400.0, 11.25, -120.0)
-# Old Mansion = (1062.77, 4.47, -12.78) -> delta = (-662.77, +6.78, -107.22)
-MANSION_DELTA = (-662.77, 6.78, -107.22)
-# Player & Default Pos cleanly outside NEW Mansion West Gate (X=359.0) facing parked cars & Mansion
-GATE_SPAWN_WORLD = (352.0, 11.55, -120.0)
+# Build 7: Sheru Bhai Mansion planted solidly into terrain (400.0, 9.85, -120.0)
+# Old Mansion = (1062.77, 4.47, -12.78) -> delta = (-662.77, +5.38, -107.22)
+MANSION_DELTA = (-662.77, 5.38, -107.22)
+# Player & Default Pos cleanly outside NEW Mansion West Gate (X=359.0) on terrain
+GATE_SPAWN_WORLD = (352.0, 10.15, -120.0)
 
 
 def _read_safe(obj):
@@ -341,16 +342,29 @@ def _make_whats_new_card(w: int, h: int, bg_img: Path, title: str, subtitle: str
     return im
 
 
-def patch_metadata_v39(meta_path: Path) -> int:
+def patch_metadata_v39(meta_path: Path, sdk_cfg: dict | None = None) -> int:
     data = bytearray(meta_path.read_bytes())
     magic, ver = struct.unpack_from("<II", data, 0)
     if magic != 0xFAB11BAF or ver != 39:
         print(f"[MetaV39] Unexpected header magic=0x{magic:x} ver={ver}, skipping.")
         return 0
     lit_off, lit_bytes, str_count, data_off, data_size = struct.unpack_from("<5I", data, 8)
+    repls = dict(META_V39_REPLACEMENTS)
+    if sdk_cfg and "admob" in sdk_cfg:
+        ad = sdk_cfg["admob"]
+        app_id = ad.get("app_id", "")
+        banner_id = ad.get("banner_left_id", "")
+        inter_id = ad.get("interstitial_id", "")
+        if app_id:
+            repls["ca-app-pub-5187405522559087~9637334674"] = app_id
+            repls["ca-app-pub-3940256099942544~3347511713"] = app_id
+        if inter_id:
+            repls["ca-app-pub-3940256099942544/1033173712"] = inter_id
+        if banner_id:
+            repls["ca-app-pub-3940256099942544/6300978111"] = banner_id
     patched = 0
     region = bytes(data[data_off : data_off + data_size])
-    for old_s, new_s in META_V39_REPLACEMENTS.items():
+    for old_s, new_s in repls.items():
         old_b = old_s.encode("utf-8")
         new_b_raw = new_s.encode("utf-8")[: len(old_b)]
         padded = new_b_raw + b" " * (len(old_b) - len(new_b_raw))
@@ -362,6 +376,52 @@ def patch_metadata_v39(meta_path: Path) -> int:
     meta_path.write_bytes(bytes(data))
     print(f"[MetaV39] Patched {patched} literal strings in-place.")
     return patched
+
+
+def _patch_ads_in_scene(af, scene_name: str, sdk_cfg: dict | None, dirty_files: set[str]) -> int:
+    """Replace all Skorax/Test AdMob App IDs & Unit IDs inside scene/asset MonoBehaviours (AdsManager, GoogleMobileAdsSettings)."""
+    if not af or not hasattr(af, "objects") or not sdk_cfg or "admob" not in sdk_cfg:
+        return 0
+    ad = sdk_cfg["admob"]
+    app_id = ad.get("app_id", "")
+    banner_id = ad.get("banner_left_id", "")
+    inter_id = ad.get("interstitial_id", "")
+    pat_unit = re.compile(rb"ca-app-pub-(?:5187405522559087|3940256099942544|1444356712897671)/[0-9]{8,12}")
+    pat_app = re.compile(rb"ca-app-pub-(?:5187405522559087|3940256099942544|1444356712897671)~[0-9]{8,12}")
+    cnt = 0
+    for pid, obj in af.objects.items():
+        if obj.type.name != "MonoBehaviour":
+            continue
+        try:
+            raw = bytearray(obj.get_raw_data())
+        except Exception:
+            continue
+        changed = False
+        if app_id:
+            for m in list(pat_app.finditer(raw)):
+                old_b = m.group(0)
+                rep_b = app_id.encode("ascii")
+                if len(rep_b) == len(old_b):
+                    raw[m.start() : m.end()] = rep_b
+                    changed = True
+                    cnt += 1
+        # AdsManager field order: [0] interstitialIdHigh, [1] interstitialIdMid, [2] interstitialIdLow, [3] mrecId (Banner)
+        unit_matches = list(pat_unit.finditer(raw))
+        for idx, m in enumerate(unit_matches):
+            old_b = m.group(0)
+            target_id = banner_id if (idx == 3 or old_b.endswith(b"/8066066858") or old_b.endswith(b"/6300978111")) else inter_id
+            rep_b = target_id.encode("ascii")
+            if len(rep_b) == len(old_b):
+                raw[m.start() : m.end()] = rep_b
+                changed = True
+                cnt += 1
+        if changed:
+            assert b"5187405522559087" not in raw, f"Skorax AdMob ID still present in {scene_name}[{pid}]!"
+            obj.set_raw_data(bytes(raw))
+            dirty_files.add(scene_name)
+    if cnt:
+        print(f"[AdMob] {scene_name}: replaced {cnt} App/Unit IDs -> pub-8638743912680638")
+    return cnt
 
 
 def patch_scene_ui_strings(env, scene_name: str, ui_renames: dict[str, str], dirty_files: set[str]) -> int:
@@ -424,7 +484,7 @@ def patch_scene_ui_strings(env, scene_name: str, ui_renames: dict[str, str], dir
     return patched
 
 
-def patch_data_unity3d(data_path: Path, branding_dir: Path, dialogue_pack: dict) -> None:
+def patch_data_unity3d(data_path: Path, branding_dir: Path, dialogue_pack: dict, sdk_cfg: dict | None = None) -> None:
     print(f"[v1-Data] Loading {data_path}...")
     env = UnityPy.load(str(data_path))
     dirty: set[str] = set()
@@ -474,7 +534,7 @@ def patch_data_unity3d(data_path: Path, branding_dir: Path, dialogue_pack: dict)
                 )
                 _save_tex(sa0.objects[22], im)
                 dirty.add("sharedassets0.assets")
-                print("[Hero] Build6 restored Sheru Suit White Gold (sa0[22]) -> Clean Natural White & Champagne Gold")
+                print("[Hero] Build7 restored Sheru Suit White Gold (sa0[22]) -> Clean Natural White & Champagne Gold")
 
         # Clean Hand Phone (sa0[26]) & GoldCircle (sa0[17])
         if 26 in sa0.objects:
@@ -515,6 +575,7 @@ def patch_data_unity3d(data_path: Path, branding_dir: Path, dialogue_pack: dict)
                     dirty.add("sharedassets0.assets")
         print("[WhatsNew] Replaced all 5 Whats New promo cards (sa0[15,16,28,37,38])")
 
+    _patch_ads_in_scene(env.file.files.get("level0"), "level0", sdk_cfg, dirty)
     patch_scene_ui_strings(env, "level0", dialogue_pack.get("ui_renames", {}), dirty)
     saved = env.file.save(packer="lz4")
     data_path.write_bytes(saved)
@@ -567,6 +628,7 @@ def patch_datapack_unity3d(
     branding_dir: Path,
     dialogue_pack: dict,
     v0_voices_dir: Path | None = None,
+    sdk_cfg: dict | None = None,
 ) -> None:
     print(f"[v1-Datapack] Loading {dp_path} (173 MB)...")
     env = UnityPy.load(str(dp_path))
@@ -575,12 +637,17 @@ def patch_datapack_unity3d(
     sa1 = env.file.files.get("sharedassets1.assets")
     res_assets = env.file.files.get("resources.assets")
     res_path = data_dir / "sharedassets1.resource"
+    res_res_path = data_dir / "resources.resource"
 
-    # 1. Replace ALL matching AudioClips from BOTH Fish Audio packs (v1 + v0) + stitch story/mission/family reels on elevenlabs/elevenlabs2
+    # 0. Replace AdMob App ID in GoogleMobileAdsSettings (resources.assets[24199]) & any scene MonoBehaviours
+    _patch_ads_in_scene(res_assets, "resources.assets", sdk_cfg, dirty)
+    _patch_ads_in_scene(env.file.files.get("level1"), "level1", sdk_cfg, dirty)
+
+    # 1. Replace ALL matching AudioClips from BOTH Fish Audio packs (v1 + v0) + wire every v0 clip across gameplay slots & full story reels
     if sa1 and res_path.exists() and voices_dir.exists():
         buf = bytearray(res_path.read_bytes())
         clip_map = {c["old_clip_name"]: c for c in dialogue_pack.get("clips", [])}
-        # Extra scene-matched Fish Audio clips from v0 (voices-pack.zip) mapped onto unvoiced/grunt/reload/impact sa1 slots
+        # Map scene-matched Fish Audio clips from v0 (voices-pack.zip) onto sa1 gameplay/combat/action/movement slots
         v0_slot_map = {
             "MichaelSigh": "Hit_1",
             "MichaelSigh2": "stay_1",
@@ -595,6 +662,19 @@ def patch_datapack_unity3d(
             "sniper realod sound": "EmptyClip_B",
             "DoorOpen": "Doorsound",
             "Applause": "clear_1",
+            # Extra combat, squad, landing & vehicle-boost reaction slots in sa1
+            "FACE_Break": "Hit_2",
+            "FACE_7": "spot_1",
+            "FIST_Hard": "slash_B",
+            "FIST_5": "spot_2",
+            "KNEE_3": "death_3",
+            "ELBOW_5": "death_4",
+            "S_landing_sound": "exit_1",
+            "airfallsound": "exit_2",
+            "ISB_NitroStart": "board_1",
+            "ISB_NitroEnd": "board_2",
+            "Whistle Full Time": "clear_2",
+            "pistol-shot-ricochet": "spot_3",
         }
         v0_used = set(v0_slot_map.values())
 
@@ -604,12 +684,13 @@ def patch_datapack_unity3d(
                 arr = np.clip(arr.astype(np.float32) * (29490.0 / pk), -32767, 32767).astype(np.int16)
             return arr
 
-        def _stitch_reel(head_wav: Path, extra_wavs: list[Path], max_seconds: float) -> np.ndarray:
+        def _stitch_reel(head_wav: Path | None, extra_wavs: list[Path], max_seconds: float) -> np.ndarray:
             parts = []
-            gap = np.zeros(int(22050 * 0.55), dtype=np.int16)
+            gap = np.zeros(int(22050 * 0.45), dtype=np.int16)
             total_samples = 0
             limit = int(22050 * max_seconds)
-            for idx, wp in enumerate([head_wav] + extra_wavs):
+            seq = ([head_wav] if head_wav else []) + extra_wavs
+            for wp in seq:
                 if not wp or not wp.exists():
                     continue
                 seg = _norm_pcm(_read_wav_pcm16_22050(wp))
@@ -626,28 +707,45 @@ def patch_datapack_unity3d(
             "Do_you_want_to_play_this_mission",
             "Reach_and_kill_all_gangsters__then_take_over_the_godown.",
             "Reach_the_destination__kill_all_enemies__steal_the_package",
-            "board_1", "board_2", "follow_2", "stay_2", "exit_1", "exit_2",
-            "spot_1", "spot_2", "spot_3", "clear_2", "death_3", "death_4", "Player_Dying",
+            "board_1", "board_2", "follow_1", "follow_2", "stay_1", "stay_2",
+            "exit_1", "exit_2", "spot_1", "spot_2", "spot_3", "clear_1", "clear_2",
+            "death_1", "death_2", "death_3", "death_4", "Female_Dying", "Player_Dying",
             "WeaponEquip", "WeaponEquip2", "WeaponEquip3",
+            "sheru-bhai-amount-voice", "sheru-bhai-suit-technology-line",
+            "chhota-sheru-dialogue-intro", "chhota-sheru-dialogue-only",
+            "papa-aaj-sunday-hai-mobile-do-na", "papa-kal-se-english-sikhaunga",
+            "papa-main-canada-se-wapis-aa-gaya",
         ]
         v0_story_extra: list[Path] = []
         v0_radio_extra: list[Path] = []
+        v0_lion_money_extra: list[Path] = []
         if v0_voices_dir and v0_voices_dir.exists():
             all_v0 = sorted(v0_voices_dir.glob("*.wav"))
-            # Split Mission/Squad clips -> elevenlabs2, and Sheru/MissSherni/Sahaj Hindi conversations -> elevenlabs + elevenlabs2
+            seen_v0: set[Path] = set()
             for n in v0_mission_named:
                 p = v0_voices_dir / f"{n}.wav"
                 if p.exists():
                     v0_radio_extra.append(p)
+                    seen_v0.add(p)
             sheru_w = [p for p in all_v0 if p.stem.startswith("sheru_") and p.stem not in v0_used]
             wife_w = [p for p in all_v0 if p.stem.startswith("wife_")]
             child_w = [p for p in all_v0 if p.stem.startswith("child_")]
-            # Interleave Sheru, Miss Sherni (wife), and Sahaj (child) so every conversation flows naturally
+            # First 8 Sheru Boss lines -> LionPower2 (plays on Sheru Money Throw / Lion Power!)
+            v0_lion_money_extra = sheru_w[:8]
+            seen_v0.update(v0_lion_money_extra)
+            # Interleave ALL Sheru, Miss Sherni (wife), and Sahaj (child) dialogues evenly across elevenlabs & elevenlabs2
             for i in range(max(len(sheru_w), len(wife_w), len(child_w))):
                 tgt = v0_story_extra if (i % 2 == 0) else v0_radio_extra
-                if i < len(sheru_w): tgt.append(sheru_w[i])
-                if i < len(wife_w): tgt.append(wife_w[i])
-                if i < len(child_w): tgt.append(child_w[i])
+                if i < len(sheru_w):
+                    tgt.append(sheru_w[i]); seen_v0.add(sheru_w[i])
+                if i < len(wife_w):
+                    tgt.append(wife_w[i]); seen_v0.add(wife_w[i])
+                if i < len(child_w):
+                    tgt.append(child_w[i]); seen_v0.add(child_w[i])
+            # Append any remaining unused v0 WAVs so zero generated Fish Audio file is left behind
+            for p in all_v0:
+                if p not in seen_v0 and p.stem not in v0_used:
+                    v0_radio_extra.append(p)
 
         replaced = 0
         v0_applied = 0
@@ -669,9 +767,12 @@ def patch_datapack_unity3d(
                 mod = 0.65 + 0.35 * np.sin(2.0 * np.pi * 0.14 * t_amb)
                 arr = np.clip(breeze * mod * 4200.0, -32767, 32767).astype(np.int16)
             elif d.m_Name == "elevenlabs":
-                arr = _stitch_reel(voices_dir / "elevenlabs.wav", v0_story_extra, 108.0)
+                arr = _stitch_reel(voices_dir / "elevenlabs.wav", v0_story_extra, 420.0)
             elif d.m_Name == "elevenlabs2":
-                arr = _stitch_reel(voices_dir / "elevenlabs2.wav", v0_radio_extra, 112.0)
+                arr = _stitch_reel(voices_dir / "elevenlabs2.wav", v0_radio_extra, 420.0)
+            elif d.m_Name == "LionPower2" and v0_lion_money_extra:
+                arr = _stitch_reel(None, v0_lion_money_extra, 36.0)
+                v0_applied += len(v0_lion_money_extra)
             elif d.m_Name in clip_map:
                 safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in d.m_Name)
                 wav_path = voices_dir / f"{safe}.wav"
@@ -708,7 +809,51 @@ def patch_datapack_unity3d(
             dirty.add("sharedassets1.assets")
             replaced += 1
         res_path.write_bytes(bytes(buf))
-        print(f"[Audio] Build6 replaced {replaced} AudioClips (incl. {v0_applied} v0 scene-matched clips + stitched radio/story reels) -> {len(buf):,} bytes")
+
+        # Also wire car entry / combat hit voice lines into resources.assets AudioClips via resources.resource
+        res_voice_map = {
+            "doorShut": "board_1",
+            "BodyHit": "Hit_2",
+            "Hit_340609": "Player_Dying",
+            "VanEngineOn": "follow_2",
+            "EngineStart": "stay_2",
+            "LowCrash": "WeaponEquip",
+            "HardCrash": "WeaponEquip2",
+        }
+        res_replaced = 0
+        if res_assets and res_res_path.exists() and v0_voices_dir and v0_voices_dir.exists():
+            rbuf = bytearray(res_res_path.read_bytes())
+            for pid, obj in res_assets.objects.items():
+                if obj.type.name != "AudioClip":
+                    continue
+                d = _read_safe(obj)
+                if not d or d.m_Name not in res_voice_map:
+                    continue
+                wp = v0_voices_dir / f"{res_voice_map[d.m_Name]}.wav"
+                if not wp.exists():
+                    continue
+                arr = _norm_pcm(_read_wav_pcm16_22050(wp))
+                fsb_bytes, n_samples = _build_fsb5_pcm16(arr)
+                while len(rbuf) % 16 != 0:
+                    rbuf.append(0)
+                roff = len(rbuf)
+                rbuf.extend(fsb_bytes)
+                tt = obj.read_typetree()
+                tt["m_LoadType"] = 0
+                tt["m_PreloadAudioData"] = True
+                tt["m_Ambisonic"] = False
+                tt["m_BitsPerSample"] = 16
+                tt["m_Channels"] = 1
+                tt["m_Frequency"] = 22050
+                tt["m_Length"] = float(n_samples) / 22050.0
+                tt["m_CompressionFormat"] = 0
+                tt["m_Resource"] = {"m_Source": "resources.resource", "m_Offset": roff, "m_Size": len(fsb_bytes)}
+                obj.save_typetree(tt)
+                dirty.add("resources.assets")
+                res_replaced += 1
+            if res_replaced:
+                res_res_path.write_bytes(bytes(rbuf))
+        print(f"[Audio] Build7 replaced {replaced} sa1 + {res_replaced} res AudioClips (v0 direct={v0_applied}, full v0+v1 story reels) -> {len(buf):,} bytes")
 
     # 2. ALL Characters Redesign (Anti-Copyright Strike Fix: Tripo3D outfits, fur contrast & portraits!)
     if sa1:
@@ -1077,18 +1222,20 @@ def patch_datapack_unity3d(
                     _save_tex(obj, im_w)
                     dirty.add("sharedassets1.assets")
                     tex_ok += 1
-        # Update Mansion plaque in sa1[414] 'Atlas' (top banner "SHERU BHAI" -> "SHERU EMPIRE")
-        if 414 in sa1.objects and sa1.objects[414].type.name == "Texture2D":
-            d414 = _read_safe(sa1.objects[414])
-            if d414:
-                im414 = d414.image.convert("RGBA")
-                dr4 = ImageDraw.Draw(im414)
-                dr4.rectangle([280, 74, 1004, 164], fill=(16, 16, 20, 255))
-                f_m = _fit_font(dr4, "SHERU EMPIRE", 660, 78, 32)
-                dr4.text((642, 119), "SHERU EMPIRE", fill=(224, 182, 86, 255), font=f_m, anchor="mm")
-                _save_tex(sa1.objects[414], im414)
-                dirty.add("sharedassets1.assets")
-                tex_ok += 1
+        # Update Mansion plaque in BOTH sa1[414] 'Atlas' AND sa1[701] 'Atlas_Emission' ("SHERU BHAI" -> "SHERU EMPIRE")
+        for m_pid, fill_bg in ((414, (16, 16, 20, 255)), (701, (0, 0, 0, 255))):
+            if m_pid in sa1.objects and sa1.objects[m_pid].type.name == "Texture2D":
+                dm = _read_safe(sa1.objects[m_pid])
+                if dm:
+                    im_m = dm.image.convert("RGBA")
+                    drm = ImageDraw.Draw(im_m)
+                    drm.rectangle([256, 56, 1020, 178], fill=fill_bg)
+                    f_m = _fit_font(drm, "SHERU EMPIRE", 680, 80, 32)
+                    txt_col = (224, 182, 86, 255) if m_pid == 414 else (175, 138, 54, 255)
+                    drm.text((638, 118), "SHERU EMPIRE", fill=txt_col, font=f_m, anchor="mm")
+                    _save_tex(sa1.objects[m_pid], im_m)
+                    dirty.add("sharedassets1.assets")
+                    tex_ok += 1
         print(f"[WorldTex] Overhauled {tex_ok + 1} world/road/venue/vehicle textures cleanly (scrubbed SALE/SKORAX/SURYANAGAR)")
 
     # 6. Level1 Scene: OcclusionCulling=0, Open Mansion + Furniture Shuffle, Downtown Plaza + Vehicle Row, Mystery Zones, 2 Gun NPCs, AudioSource Boost
@@ -1450,10 +1597,54 @@ def patch_datapack_unity3d(
                                 q.append(cg)
             return res
 
-        # Build Live 2D Spatial Hash Grid of Road Surfaces from Mesh[12, 26, 23] (triangles + vertices)
+        # Map (mesh_pid, submesh_idx) -> material name for exact Asphalt Road vs Ground/Sidewalk classification
+        submat_map: dict[tuple[int, int], str] = {}
+        mat_name_cache: dict[tuple[int, int], str] = {}
+        for gid, go in go_by_pid.items():
+            gtt = go.read_typetree()
+            mpid, fs, sc = 0, 0, 0
+            mr_obj = None
+            for cp in gtt.get("m_Component", []):
+                co = l1.objects.get(cp.get("component", {}).get("m_PathID", 0))
+                if not co:
+                    continue
+                if co.type.name == "MeshFilter":
+                    mp = co.read_typetree().get("m_Mesh", {})
+                    if mp.get("m_FileID", 0) == 0:
+                        mpid = mp.get("m_PathID", 0)
+                elif co.type.name == "MeshRenderer":
+                    mr_obj = co
+            if mpid not in (12, 26, 23) or not mr_obj:
+                continue
+            mrt = mr_obj.read_typetree()
+            sb = mrt.get("m_StaticBatchInfo", {})
+            fs, sc = sb.get("firstSubMesh", 0), sb.get("subMeshCount", 0)
+            mats = mrt.get("m_Materials", [])
+            for idx_m in range(sc):
+                mnm = ""
+                if idx_m < len(mats):
+                    mref = mats[idx_m]
+                    mk = (mref.get("m_FileID", 0), mref.get("m_PathID", 0))
+                    if mk not in mat_name_cache:
+                        msf = sa1 if mk[0] == 2 else (res_assets if mk[0] == 3 else l1)
+                        mo = msf.objects.get(mk[1]) if (msf and mk[1]) else None
+                        md_m = _read_safe(mo) if mo else None
+                        mat_name_cache[mk] = getattr(md_m, "m_Name", "") if md_m else ""
+                    mnm = mat_name_cache[mk]
+                submat_map[(mpid, fs + idx_m)] = mnm
+
+        ROAD_MATS = (
+            "Light_Road_Lanes", "Light_Road_Asphalt", "Light_Road_Marks",
+            "Light_Road_Dirt", "Light_Road_Crossing", "Light_Road_Median", "Light_Rail_",
+        )
+
+        # Build Live 2D Spatial Hash Grids for Exact Asphalt Roads + Terrain Ground Heights
         ROAD_CELL = 16.0
         road_grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
         road_seen: set[tuple[int, int]] = set()
+        GROUND_CELL = 24.0
+        ground_grid: dict[tuple[int, int], list[tuple[float, float, float]]] = {}
+        ground_seen: set[tuple[int, int]] = set()
 
         def _add_road_pt(rx: float, rz: float) -> None:
             qk = (round(rx * 0.25), round(rz * 0.25))
@@ -1463,8 +1654,18 @@ def patch_datapack_unity3d(
             ck = (int(math.floor(rx / ROAD_CELL)), int(math.floor(rz / ROAD_CELL)))
             road_grid.setdefault(ck, []).append((rx, rz))
 
-        for rmid in (12, 26, 23):
-            ro = l1.objects.get(rmid)
+        def _add_ground_pt(gx: float, gy: float, gz: float) -> None:
+            if not (-1.0 <= gy <= 22.0):
+                return
+            qk = (round(gx * 0.25), round(gz * 0.25))
+            if qk in ground_seen:
+                return
+            ground_seen.add(qk)
+            ck = (int(math.floor(gx / GROUND_CELL)), int(math.floor(gz / GROUND_CELL)))
+            ground_grid.setdefault(ck, []).append((gx, gy, gz))
+
+        for gmid in (1, 3, 4, 12, 19, 25, 26, 23):
+            ro = l1.objects.get(gmid)
             if not ro or ro.type.name != "Mesh":
                 continue
             rtt = ro.read_typetree()
@@ -1476,42 +1677,57 @@ def patch_datapack_unity3d(
                 continue
             roff = rsd["offset"]
             rx_list: list[float] = []
+            ry_list: list[float] = []
             rz_list: list[float] = []
             for vi in range(rvc):
-                vx, _, vz = struct.unpack_from("<fff", ress_buf, roff + vi * rstride)
+                vx, vy, vz = struct.unpack_from("<fff", ress_buf, roff + vi * rstride)
                 rx_list.append(vx)
+                ry_list.append(vy)
                 rz_list.append(vz)
-                _add_road_pt(vx, vz)
+                if gmid in (1, 4, 19, 25):
+                    _add_ground_pt(vx, vy, vz)
+            if gmid not in (12, 26, 23):
+                continue
             idx_raw = rtt.get("m_IndexBuffer", b"")
             if isinstance(idx_raw, list):
                 idx_raw = bytes(idx_raw)
-            if isinstance(idx_raw, (bytes, bytearray, memoryview)) and len(idx_raw) >= 6:
-                is32 = rtt.get("m_IndexFormat", 0) != 0
-                isz = 4 if is32 else 2
-                ifmt = "<I" if is32 else "<H"
-                for sub in rtt.get("m_SubMeshes", []):
-                    fb = sub.get("firstByte", 0)
-                    ic = sub.get("indexCount", 0)
-                    bv = sub.get("baseVertex", 0)
-                    if fb + ic * isz > len(idx_raw):
+            if not isinstance(idx_raw, (bytes, bytearray, memoryview)) or len(idx_raw) < 6:
+                continue
+            is32 = rtt.get("m_IndexFormat", 0) != 0
+            isz = 4 if is32 else 2
+            ifmt = "<I" if is32 else "<H"
+            for si, sub in enumerate(rtt.get("m_SubMeshes", [])):
+                mnm = submat_map.get((gmid, si), "")
+                is_road_sub = any(rm in mnm for rm in ROAD_MATS)
+                is_ground_sub = ("Far Ground" in mnm or "Light_Ground" in mnm or "Verge" in mnm or "Sidewalk" in mnm or "Place_Concrete" in mnm)
+                if not is_road_sub and not is_ground_sub:
+                    continue
+                fb = sub.get("firstByte", 0)
+                ic = sub.get("indexCount", 0)
+                bv = sub.get("baseVertex", 0)
+                if fb + ic * isz > len(idx_raw):
+                    continue
+                for ti in range(0, ic - 2, 3):
+                    i0 = struct.unpack_from(ifmt, idx_raw, fb + ti * isz)[0] + bv
+                    i1 = struct.unpack_from(ifmt, idx_raw, fb + (ti + 1) * isz)[0] + bv
+                    i2 = struct.unpack_from(ifmt, idx_raw, fb + (ti + 2) * isz)[0] + bv
+                    if i0 >= rvc or i1 >= rvc or i2 >= rvc:
                         continue
-                    for ti in range(0, ic - 2, 3):
-                        i0 = struct.unpack_from(ifmt, idx_raw, fb + ti * isz)[0] + bv
-                        i1 = struct.unpack_from(ifmt, idx_raw, fb + (ti + 1) * isz)[0] + bv
-                        i2 = struct.unpack_from(ifmt, idx_raw, fb + (ti + 2) * isz)[0] + bv
-                        if i0 >= rvc or i1 >= rvc or i2 >= rvc:
-                            continue
-                        x0, z0 = rx_list[i0], rz_list[i0]
-                        x1, z1 = rx_list[i1], rz_list[i1]
-                        x2, z2 = rx_list[i2], rz_list[i2]
+                    x0, y0, z0 = rx_list[i0], ry_list[i0], rz_list[i0]
+                    x1, y1, z1 = rx_list[i1], ry_list[i1], rz_list[i1]
+                    x2, y2, z2 = rx_list[i2], ry_list[i2], rz_list[i2]
+                    if is_road_sub:
+                        _add_road_pt(x0, z0); _add_road_pt(x1, z1); _add_road_pt(x2, z2)
                         _add_road_pt((x0 + x1 + x2) / 3.0, (z0 + z1 + z2) / 3.0)
                         for ax, az, bx, bz in ((x0, z0, x1, z1), (x1, z1, x2, z2), (x2, z2, x0, z0)):
                             elen = math.hypot(bx - ax, bz - az)
                             if elen > 8.0:
-                                steps = min(16, int(elen // 6.0) + 1)
+                                steps = min(14, int(elen // 6.0) + 1)
                                 for st in range(1, steps):
                                     t = st / steps
                                     _add_road_pt(ax + (bx - ax) * t, az + (bz - az) * t)
+                    if is_ground_sub:
+                        _add_ground_pt((x0 + x1 + x2) / 3.0, (y0 + y1 + y2) / 3.0, (z0 + z1 + z2) / 3.0)
 
         def _min_road_dist(px: float, pz: float, max_r: float = 80.0) -> float:
             cr = int(max_r // ROAD_CELL) + 1
@@ -1524,6 +1740,19 @@ def patch_datapack_unity3d(
                         if d_sq < best_sq:
                             best_sq = d_sq
             return math.sqrt(best_sq)
+
+        def _ground_y_at(px: float, pz: float, default_y: float = 5.5) -> float:
+            cx, cz = int(math.floor(px / GROUND_CELL)), int(math.floor(pz / GROUND_CELL))
+            ys_near: list[float] = []
+            for dx_c in (-1, 0, 1):
+                for dz_c in (-1, 0, 1):
+                    for gx, gy, gz in ground_grid.get((cx + dx_c, cz + dz_c), ()):
+                        if gy >= 1.5 and (px - gx) ** 2 + (pz - gz) ** 2 <= 484.0:
+                            ys_near.append(gy)
+            if not ys_near:
+                return default_y
+            ys_near.sort()
+            return ys_near[len(ys_near) // 4]
 
         def _box_road_hits(x0: float, x1: float, z0: float, z1: float, pad: float = 0.5) -> int:
             ax0, ax1 = x0 - pad, x1 + pad
@@ -1559,9 +1788,9 @@ def patch_datapack_unity3d(
             ab = _sub_aabb_xz(mpid, fs, sc)
             if ab and ((ab[1] - ab[0]) * (ab[4] - ab[3]) >= 12.0):
                 bld_boxes[gid] = (ab[0], ab[1], ab[3], ab[4])
-        print(f"[RoadGrid] Indexed {len(road_seen):,} road surface points + {len(bld_boxes)} active structure boxes")
+        print(f"[RoadGrid] Indexed {len(road_seen):,} exact asphalt road pts, {len(ground_seen):,} terrain pts, {len(bld_boxes)} building boxes")
 
-        # 6b. BUILD 6 MANSION RELOCATION: Move Sheru Bhai Mansion (17041) -> Road-Free (400.0, 11.25, -120.0)
+        # 6b. BUILD 7 MANSION RELOCATION: Plant Sheru Bhai Mansion (17041) solidly into Terrain (400.0, 9.85, -120.0)
         mdx, mdy, mdz = MANSION_DELTA
         _shift_transform(17041, mdx, mdy, mdz)
         _shift_verts_all(29, mdx, mdy, mdz)                 # Mansion_Static + Fountain_Water (100% Mansion)
@@ -1591,11 +1820,11 @@ def patch_datapack_unity3d(
         for egid in mansion_ext_gos:
             if _shift_transform(egid, mdx, mdy, mdz):
                 ext_shifted += 1
-        # Park ALL Mansion Vehicles OUTSIDE the NEW West Gate (339.5..344.5, 11.28, -134..-106) facing East into gate driveway
+        # Park ALL Mansion Vehicles OUTSIDE the NEW West Gate (339.5..344.5, 9.88, -134..-106) facing East into gate driveway
         for mgid, mpos, myaw in (
-            (2947, (339.5, 11.28, -128.0), 90.0),   # HouseCarSpot SVZ
-            (8352, (339.5, 11.28, -112.0), 90.0),   # HouseCarSpot LaFerano
-            (12484, (344.5, 11.28, -127.5), 90.0),  # HomeBikeSpawnPoint
+            (2947, (339.5, 9.88, -128.0), 90.0),   # HouseCarSpot SVZ
+            (8352, (339.5, 9.88, -112.0), 90.0),   # HouseCarSpot LaFerano
+            (12484, (344.5, 9.88, -127.5), 90.0),  # HomeBikeSpawnPoint
         ):
             if _set_world_pose(mgid, mpos[0], mpos[1], mpos[2], myaw):
                 ext_shifted += 1
@@ -1624,8 +1853,8 @@ def patch_datapack_unity3d(
         mansion_box = (345.1, 440.7, -177.3, -62.8)
         bld_boxes[17041] = mansion_box
         print(
-            f"[MansionMove] Relocated Sheru Mansion -> (400.0, 11.25, -120.0) roadHits={_box_road_hits(*mansion_box)}, "
-            f"dGateRoad={_min_road_dist(gx, gz):.1f}m, {ext_shifted} spots/cars(EXT), Spawn @ {GATE_SPAWN_WORLD}"
+            f"[MansionMove] Relocated Sheru Mansion -> (400.0, 9.85, -120.0) roadHits={_box_road_hits(*mansion_box)}, "
+            f"dGateRoad={_min_road_dist(gx, gz):.1f}m, groundY={_ground_y_at(400.0, -120.0, 9.85):.2f}m, Spawn @ {GATE_SPAWN_WORLD}"
         )
 
         # 6c. Move Police Station (6006) + Police Station Script (11624) onto Old Mansion Lot (1055.0, 4.47, -13.0)
@@ -1796,20 +2025,20 @@ def patch_datapack_unity3d(
 
         # 6g. Activate 2 Armed Gun NPCs flanking NEW Mansion West Gate (Rhino 12587 + Black Panther 13304) facing West
         if 9627 in go_to_tf:
-            _set_world_pose(9627, 357.5, 11.28, -120.0, 0.0)
+            _set_world_pose(9627, 357.5, 9.88, -120.0, 0.0)
         for gid_pair, lz in [((3914, 12587), -7.0), ((3182, 13304), 7.0)]:
             subs_0 = _collect_subtree(gid_pair[0])
             subs_1 = _collect_subtree(gid_pair[1])
             outer_g = gid_pair[0] if gid_pair[1] in subs_0 else (gid_pair[1] if gid_pair[0] in subs_1 else None)
             if outer_g is not None:
-                _set_world_pose(outer_g, 357.5, 11.28, -120.0 + lz, -90.0)
+                _set_world_pose(outer_g, 357.5, 9.88, -120.0 + lz, -90.0)
             else:
                 for gid in gid_pair:
-                    _set_world_pose(gid, 357.5, 11.28, -120.0 + lz, -90.0)
+                    _set_world_pose(gid, 357.5, 9.88, -120.0 + lz, -90.0)
             _set_active_recursive(gid_pair[1], True, disable_render_col=False)
-        print("[Bodyguards] Enabled 2 armed Gun NPCs (Rhino + Black Panther) flanking West Gate @ (357.5, 11.28, -120.0 +- 7)")
+        print("[Bodyguards] Enabled 2 armed Gun NPCs (Rhino + Black Panther) flanking West Gate @ (357.5, 9.88, -120.0 +- 7)")
 
-        # 6h. Auto-Snapped Zero-Road & Zero-Building Placement for Petrol Pump, Showcase Vehicles, Dummy Cars & 18 Terraced Houses
+        # 6h. Auto-Snapped Zero-Road & Ground-Flush Placement for Petrol Pump, Vehicles, Dummy Cars & 18 Terraced Houses
         reserved_boxes: list[tuple[float, float, float, float]] = [
             (348.5, 360.0, -125.0, -115.0),   # Player Spawn + Gate entry corridor
             (335.5, 343.5, -132.0, -124.0),   # Mansion Exterior SVZ
@@ -1818,10 +2047,10 @@ def patch_datapack_unity3d(
         ]
 
         def _is_spot_clear(cx: float, cz: float, hw: float, hd: float, min_rd: float, bld_gap: float) -> bool:
-            if _min_road_dist(cx, cz) < min_rd:
+            if _min_road_dist(cx, cz, max_r=max(80.0, min_rd + 8.0)) < min_rd:
                 return False
             box = (cx - hw, cx + hw, cz - hd, cz + hd)
-            if _box_road_hits(*box, pad=0.5) > 0:
+            if _box_road_hits(*box, pad=2.0) > 0:
                 return False
             for ob in bld_boxes.values():
                 if _boxes_overlap(box, ob, gap=bld_gap):
@@ -1832,17 +2061,17 @@ def patch_datapack_unity3d(
             return True
 
         def _find_clear_spot(
-            tx: float, tz: float, hw: float, hd: float, min_rd: float, bld_gap: float = 8.0, max_r: float = 88.0
+            tx: float, tz: float, hw: float, hd: float, min_rd: float, bld_gap: float = 8.0, max_r: float = 140.0
         ) -> tuple[float, float]:
             if _is_spot_clear(tx, tz, hw, hd, min_rd, bld_gap):
                 reserved_boxes.append((tx - hw, tx + hw, tz - hd, tz + hd))
                 return (tx, tz)
-            radii = [6.0, 12.0, 18.0, 26.0, 36.0, 48.0, 62.0, 76.0, 88.0, 96.0]
+            radii = [8.0, 16.0, 24.0, 34.0, 46.0, 60.0, 76.0, 92.0, 110.0, 128.0, 144.0]
             for r in radii:
                 if r > max_r:
                     break
-                for k in range(16):
-                    ang = (2.0 * math.pi * k) / 16.0
+                for k in range(20):
+                    ang = (2.0 * math.pi * k) / 20.0
                     cx = tx + r * math.cos(ang)
                     cz = tz + r * math.sin(ang)
                     if _is_spot_clear(cx, cz, hw, hd, min_rd, bld_gap):
@@ -1852,40 +2081,42 @@ def patch_datapack_unity3d(
             return (tx, tz)
 
         moved_cnt = 0
-        plaza_anchor = plaza_slots[0] if plaza_slots else (976.0, 4.8, -188.0)
+        plaza_anchor = plaza_slots[0] if plaza_slots else (976.0, 5.2, -188.0)
 
-        # Petrol Pump (4627) snapped cleanly >=26m off roads & >=10m off buildings
+        # Petrol Pump (4627) snapped cleanly >=24m off roads & flush onto terrain Y
         if 4627 in go_to_tf:
-            px, pz = _find_clear_spot(plaza_anchor[0], plaza_anchor[2], hw=12.0, hd=12.0, min_rd=26.0, bld_gap=10.0)
-            _set_world_pose(4627, px, max(4.5, plaza_anchor[1]), pz, 90.0)
+            px, pz = _find_clear_spot(plaza_anchor[0], plaza_anchor[2], hw=12.0, hd=12.0, min_rd=24.0, bld_gap=10.0, max_r=140.0)
+            py = _ground_y_at(px, pz, max(4.5, plaza_anchor[1])) - 0.05
+            _set_world_pose(4627, px, py, pz, 90.0)
             moved_cnt += 1
-            print(f"[PetrolPump] Placed 4627 @ ({px:.1f}, {pz:.1f}) minRoad={_min_road_dist(px, pz):.1f}m")
+            print(f"[PetrolPump] Placed 4627 @ ({px:.1f}, {py:.2f}, {pz:.1f}) minRoad={_min_road_dist(px, pz):.1f}m")
 
-        # Showcase Dynamic Vehicles (using exact _set_world_pose for New Garage 5795 child 5124!)
-        suv_base = plaza_slots[1] if len(plaza_slots) > 1 else (960.0, 4.6, -148.0)
-        sx, sz = _find_clear_spot(suv_base[0], suv_base[2], hw=4.0, hd=4.0, min_rd=15.0, bld_gap=5.0)
-        if _set_world_pose(5124, sx, max(4.5, suv_base[1]), sz, 180.0):
+        # Showcase Dynamic Vehicles (using exact _set_world_pose + ground Y)
+        suv_base = plaza_slots[1] if len(plaza_slots) > 1 else (960.0, 5.2, -148.0)
+        sx, sz = _find_clear_spot(suv_base[0], suv_base[2], hw=4.0, hd=4.0, min_rd=16.0, bld_gap=6.0)
+        if _set_world_pose(5124, sx, _ground_y_at(sx, sz, 5.0) + 0.12, sz, 180.0):
             moved_cnt += 1
 
         air_base = plaza_slots[2] if len(plaza_slots) > 2 else suv_base
         vehicle_spots = [
-            (15549, (air_base[0] - 18.0, max(5.0, air_base[1] + 0.4), air_base[2]), 180.0),    # Helicopter (1)
-            (15828, (air_base[0] - 38.0, max(5.2, air_base[1] + 0.5), air_base[2]), 180.0),    # Aircraft Rocket (F22)
-            (16643, (air_base[0] + 18.0, max(5.2, air_base[1] + 0.5), air_base[2]), 180.0),    # Aircraft BX-2
-            (16654, (air_base[0] + 38.0, max(5.0, air_base[1] + 0.4), air_base[2]), 180.0),    # Aircraft ArcadePropelled (1)
-            (15829, (suv_base[0] + 22.0, max(5.2, suv_base[1] + 0.5), suv_base[2] + 18.0), 210.0),  # Aircraft Rocket (1)
-            (18386, (-810.0, 11.5, -618.0), 90.0),                                             # Red Plane at Mystery Airport
+            (15549, (air_base[0] - 18.0, 5.5, air_base[2]), 180.0),    # Helicopter (1)
+            (15828, (air_base[0] - 38.0, 5.5, air_base[2]), 180.0),    # Aircraft Rocket (F22)
+            (16643, (air_base[0] + 18.0, 5.5, air_base[2]), 180.0),    # Aircraft BX-2
+            (16654, (air_base[0] + 38.0, 5.5, air_base[2]), 180.0),    # Aircraft ArcadePropelled (1)
+            (15829, (suv_base[0] + 22.0, 5.5, suv_base[2] + 18.0), 210.0),  # Aircraft Rocket (1)
+            (18386, (-810.0, 11.2, -618.0), 90.0),                     # Red Plane at Mystery Airport
         ]
         for vgid, vpos, vyaw in vehicle_spots:
-            vx, vz = _find_clear_spot(vpos[0], vpos[2], hw=7.0, hd=7.0, min_rd=16.0, bld_gap=6.0)
-            if _set_world_pose(vgid, vx, vpos[1], vz, vyaw):
+            vx, vz = _find_clear_spot(vpos[0], vpos[2], hw=7.0, hd=7.0, min_rd=18.0, bld_gap=7.0, max_r=140.0)
+            vy = _ground_y_at(vx, vz, vpos[1]) + 0.15
+            if _set_world_pose(vgid, vx, vy, vz, vyaw):
                 moved_cnt += 1
 
         # Static Batched Dummy Cars (2299 Covered SUV, 6856 Covered Sports Car, 10604 Show Car Red)
         dummy_targets = [
-            (2299, (333.5, 11.28, -138.0)),                                  # Covered SUV at Mansion Exterior Driveway
-            (6856, (333.5, 11.28, -102.0)),                                  # Covered Sports Car at Mansion Exterior Driveway
-            (10604, (sx - 10.0, max(4.6, suv_base[1]), sz)),                 # Show Car Red beside Show SUV in X Plaza
+            (2299, (333.5, 9.88, -138.0)),                                  # Covered SUV at Mansion Exterior Driveway
+            (6856, (333.5, 9.88, -102.0)),                                  # Covered Sports Car at Mansion Exterior Driveway
+            (10604, (sx - 10.0, _ground_y_at(sx - 10.0, sz, 5.0), sz)),     # Show Car Red beside Show SUV in X Plaza
         ]
         dummy_moved = 0
         for dgid, (tx, ty, tz) in dummy_targets:
@@ -1893,9 +2124,9 @@ def patch_datapack_unity3d(
             rd = _sub_vert_range_disjoint(md, fsd, scd)
             abd = _sub_aabb_xz(md, fsd, scd)
             if rd and abd:
-                cx, cz = _find_clear_spot(tx, tz, hw=3.5, hd=3.5, min_rd=14.0, bld_gap=4.0)
+                cx, cz = _find_clear_spot(tx, tz, hw=3.5, hd=3.5, min_rd=14.0, bld_gap=5.0)
                 dx = cx - (abd[0] + abd[1]) * 0.5
-                dy = ty - abd[2]
+                dy = (_ground_y_at(cx, cz, ty) if dgid == 10604 else 9.88) - abd[2]
                 dz = cz - (abd[3] + abd[4]) * 0.5
                 _shift_verts_range(md, rd[0], rd[1], fsd, scd, dx, dy, dz)
                 _shift_transform(dgid, dx, dy, dz)
@@ -1903,34 +2134,34 @@ def patch_datapack_unity3d(
                 moved_cnt += 1
         print(f"[DummyCars] Moved {dummy_moved}/3 static showcase vehicles onto Mansion Exterior & X Plaza (0 road hits)")
 
-        # 18 Terraced Houses (178): snap every house cleanly >=26m from ALL roads & >=12m from buildings/other houses
-        p3 = plaza_slots[3] if len(plaza_slots) > 3 else (890.0, 5.0, -198.0)
-        p4 = plaza_slots[4] if len(plaza_slots) > 4 else (925.0, 5.0, -198.0)
-        p5 = plaza_slots[5] if len(plaza_slots) > 5 else (890.0, 5.0, -35.0)
+        # 18 Terraced Houses (178): snap every house cleanly >=26m from ALL roads & >=12m from buildings/houses, Y flush into ground!
+        p3 = plaza_slots[3] if len(plaza_slots) > 3 else (890.0, 5.5, -198.0)
+        p4 = plaza_slots[4] if len(plaza_slots) > 4 else (925.0, 5.5, -198.0)
+        p5 = plaza_slots[5] if len(plaza_slots) > 5 else (890.0, 5.5, -35.0)
         house_placements = [
             # 5 Downtown X Plaza Shops & Villas
-            ((p3[0], max(4.6, p3[1]), p3[2]), (1.35, 2.25, 1.35), 0.0),
-            ((p3[0] + 24.0, max(4.6, p3[1]), p3[2]), (1.30, 1.95, 1.30), 0.0),
-            ((p4[0], max(4.6, p4[1]), p4[2]), (1.35, 2.40, 1.35), 0.0),
-            ((p4[0] + 24.0, max(4.6, p4[1]), p4[2]), (1.25, 1.85, 1.25), 0.0),
-            ((p5[0], max(4.6, p5[1]), p5[2]), (1.35, 2.15, 1.35), 90.0),
+            ((p3[0], 5.5, p3[2]), (1.35, 2.25, 1.35), 0.0),
+            ((p3[0] + 24.0, 5.5, p3[2]), (1.30, 1.95, 1.30), 0.0),
+            ((p4[0], 5.5, p4[2]), (1.35, 2.40, 1.35), 0.0),
+            ((p4[0] + 24.0, 5.5, p4[2]), (1.25, 1.85, 1.25), 0.0),
+            ((p5[0], 5.5, p5[2]), (1.35, 2.15, 1.35), 90.0),
             # 4 Coastal X-Beachfront & New Mansion Estate Villas
-            ((1135.0, 3.8, -42.0), (1.25, 1.80, 1.25), -90.0),
-            ((1160.0, 3.8, -15.0), (1.30, 2.05, 1.30), -90.0),
-            ((468.0, 11.2, -120.0), (1.35, 2.20, 1.35), 180.0),
-            ((468.0, 11.2, -155.0), (1.30, 2.00, 1.30), 90.0),
-            # 3 Mystery Zone 1: Secret Cave Lab Outpost near Cave Entry (-344.8, 13.9, 88.8)
-            ((-322.0, 13.5, 76.0), (1.35, 2.10, 1.35), -90.0),
-            ((-368.0, 13.5, 74.0), (1.35, 1.85, 1.35), 90.0),
-            ((-345.0, 13.5, 114.0), (1.40, 2.40, 1.40), 180.0),
-            # 3 Mystery Zone 2: West Desert Ghost Outpost (575, 8.0, -215)
-            ((575.0, 8.0, -215.0), (1.25, 1.75, 1.25), 45.0),
-            ((602.0, 7.6, -215.0), (1.30, 2.00, 1.30), 135.0),
-            ((588.0, 7.8, -190.0), (1.25, 1.65, 1.25), 0.0),
-            # 3 Mystery Zone 3: Secret Airport Hangar Village (-810, 11.5, -590)
-            ((-785.0, 11.5, -590.0), (1.30, 1.90, 1.30), -90.0),
-            ((-835.0, 11.5, -590.0), (1.30, 2.15, 1.30), 90.0),
-            ((-810.0, 11.5, -565.0), (1.35, 2.30, 1.35), 180.0),
+            ((1145.0, 3.6, -42.0), (1.25, 1.80, 1.25), -90.0),
+            ((1165.0, 3.6, -15.0), (1.30, 2.05, 1.30), -90.0),
+            ((468.0, 9.8, -120.0), (1.35, 2.20, 1.35), 180.0),
+            ((468.0, 9.8, -155.0), (1.30, 2.00, 1.30), 90.0),
+            # 3 Mystery Zone 1: Secret Cave Lab Outpost near Cave Entry (-344.8, 12.0, 88.8)
+            ((-318.0, 12.0, 72.0), (1.35, 2.10, 1.35), -90.0),
+            ((-372.0, 12.0, 70.0), (1.35, 1.85, 1.35), 90.0),
+            ((-345.0, 12.0, 122.0), (1.40, 2.40, 1.40), 180.0),
+            # 3 Mystery Zone 2: West Desert Ghost Outpost (575, 7.0, -215)
+            ((572.0, 7.0, -215.0), (1.25, 1.75, 1.25), 45.0),
+            ((605.0, 7.0, -218.0), (1.30, 2.00, 1.30), 135.0),
+            ((588.0, 7.0, -182.0), (1.25, 1.65, 1.25), 0.0),
+            # 3 Mystery Zone 3: Secret Airport Hangar Village (-810, 11.0, -590)
+            ((-782.0, 11.0, -590.0), (1.30, 1.90, 1.30), -90.0),
+            ((-838.0, 11.0, -590.0), (1.30, 2.15, 1.30), 90.0),
+            ((-810.0, 11.0, -558.0), (1.35, 2.30, 1.35), 180.0),
         ]
         min_house_rd = 999.0
         if 178 in go_to_tf:
@@ -1941,9 +2172,10 @@ def patch_datapack_unity3d(
                     continue
                 tt = tfo.read_typetree()
                 pos, scl, vyaw = house_placements[idx % len(house_placements)]
-                hx, hz = _find_clear_spot(pos[0], pos[2], hw=9.5, hd=9.5, min_rd=26.0, bld_gap=12.0, max_r=96.0)
-                min_house_rd = min(min_house_rd, _min_road_dist(hx, hz))
-                tt["m_LocalPosition"] = {"x": hx, "y": pos[1], "z": hz}
+                hx, hz = _find_clear_spot(pos[0], pos[2], hw=9.5, hd=9.5, min_rd=26.0, bld_gap=12.0, max_r=144.0)
+                hy = _ground_y_at(hx, hz, pos[1]) - 0.15
+                min_house_rd = min(min_house_rd, _min_road_dist(hx, hz, max_r=90.0))
+                tt["m_LocalPosition"] = {"x": hx, "y": hy, "z": hz}
                 tt["m_LocalScale"] = {"x": scl[0], "y": scl[1], "z": scl[2]}
                 tt["m_LocalRotation"] = _yaw_quat(vyaw)
                 tfo.save_typetree(tt)
@@ -2013,16 +2245,18 @@ def main() -> None:
     ap.add_argument("--branding-dir", required=True)
     ap.add_argument("--voices-dir", required=True)
     ap.add_argument("--v0-voices-dir", default="")
+    ap.add_argument("--sdk-config", default="")
     ap.add_argument("--dialogue-pack", required=True)
     args = ap.parse_args()
 
     data_dir = Path(args.data_dir)
     dialogue_pack = json.loads(Path(args.dialogue_pack).read_text(encoding="utf-8"))
+    sdk_cfg = json.loads(Path(args.sdk_config).read_text(encoding="utf-8")) if args.sdk_config and Path(args.sdk_config).exists() else None
 
-    patch_metadata_v39(Path(args.meta))
-    patch_data_unity3d(data_dir / "data.unity3d", Path(args.branding_dir), dialogue_pack)
+    patch_metadata_v39(Path(args.meta), sdk_cfg)
+    patch_data_unity3d(data_dir / "data.unity3d", Path(args.branding_dir), dialogue_pack, sdk_cfg)
     v0_dir = Path(args.v0_voices_dir) if args.v0_voices_dir else None
-    patch_datapack_unity3d(data_dir / "datapack.unity3d", data_dir, Path(args.voices_dir), Path(args.branding_dir), dialogue_pack, v0_dir)
+    patch_datapack_unity3d(data_dir / "datapack.unity3d", data_dir, Path(args.voices_dir), Path(args.branding_dir), dialogue_pack, v0_dir, sdk_cfg)
 
 
 if __name__ == "__main__":

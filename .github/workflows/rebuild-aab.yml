@@ -120,6 +120,7 @@ jobs:
             --branding-dir assets_branding \
             --voices-dir assets_voices_v1 \
             --v0-voices-dir assets_voices_v0 \
+            --sdk-config config/sdk_config.json \
             --dialogue-pack config/dialogue_pack_v1.json
 
           python3 scripts/apply_branding_icons.py \
