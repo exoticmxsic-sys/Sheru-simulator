@@ -1,0 +1,209 @@
+{
+  "world_size": 2000.0,
+  "cell_size": 200.0,
+  "ug_y": -14.0,
+  "zones": [
+    {
+      "id": "Z1",
+      "num": 1,
+      "short": "Start Tunnel",
+      "name": "Z1: Collapsed Start Tunnel",
+      "grid": [3.85, 9.08],
+      "portal_grid": [4.08, 9.02],
+      "portal_yaw": -72.0,
+      "surface_y": 8.5,
+      "clear_r": 42.0,
+      "color": [0.95, 0.72, 0.25],
+      "has_portal": true,
+      "desc": "South rocky pit beside crashed rescue helicopter. Arched brick tunnel plunges north into Central Subway Hub."
+    },
+    {
+      "id": "Z2",
+      "num": 2,
+      "short": "Subway Hub",
+      "name": "Z2: Central Mega Subway Hub",
+      "grid": [5.02, 5.55],
+      "portal_grid": [5.02, 5.55],
+      "portal_yaw": 38.0,
+      "surface_y": 14.2,
+      "clear_r": 68.0,
+      "color": [0.98, 0.85, 0.32],
+      "has_portal": true,
+      "desc": "Giant X-shaped cutaway subway hub linking South Start, Flooded Cavern, Catacombs, Mining Quarry, Bunker & Chemical Vault."
+    },
+    {
+      "id": "Z3",
+      "num": 3,
+      "short": "Flooded Cavern",
+      "name": "Z3: Flooded Cavern & Sunken River",
+      "grid": [1.22, 7.22],
+      "portal_grid": [1.66, 7.04],
+      "portal_yaw": 72.0,
+      "surface_y": 3.0,
+      "clear_r": 54.0,
+      "color": [0.26, 0.78, 0.92],
+      "has_portal": true,
+      "desc": "U-shaped sunken turquoise cavern above the SW Swamp Marsh with a damp railway tunnel toward South Bridge & Z2."
+    },
+    {
+      "id": "Z4",
+      "num": 4,
+      "short": "Catacombs",
+      "name": "Z4: Ancient Catacombs & Temple Ruins",
+      "grid": [1.22, 4.92],
+      "portal_grid": [1.56, 5.15],
+      "portal_yaw": 60.0,
+      "surface_y": 18.0,
+      "clear_r": 56.0,
+      "color": [0.82, 0.70, 0.48],
+      "has_portal": true,
+      "desc": "Stepped ancient sandstone temple ruins hiding spider-infested catacombs beneath."
+    },
+    {
+      "id": "Z5",
+      "num": 5,
+      "short": "Military Bunker",
+      "name": "Z5: Military Bunker & Bio-Lab",
+      "grid": [8.68, 5.45],
+      "portal_grid": [8.14, 5.20],
+      "portal_yaw": -108.0,
+      "surface_y": 20.0,
+      "clear_r": 62.0,
+      "color": [0.58, 0.72, 0.80],
+      "has_portal": true,
+      "desc": "Multi-room reinforced bunker compound housing Bio-Lab pods, blast door & Fuse #2."
+    },
+    {
+      "id": "Z6",
+      "num": 6,
+      "short": "Mining Shaft",
+      "name": "Z6: Deep Mining Shaft & Drill Quarry",
+      "grid": [7.48, 7.98],
+      "portal_grid": [6.76, 7.36],
+      "portal_yaw": -52.0,
+      "surface_y": 2.5,
+      "clear_r": 68.0,
+      "color": [0.86, 0.56, 0.28],
+      "has_portal": true,
+      "desc": "Deep -14m excavated open-pit quarry with headframe tower, boring excavator, rail loop & Fuse #1."
+    },
+    {
+      "id": "Z7",
+      "num": 7,
+      "short": "Chemical Vault",
+      "name": "Z7: Toxic Sewer & Chemical Vault",
+      "grid": [8.05, 3.38],
+      "portal_grid": [7.62, 3.72],
+      "portal_yaw": -135.0,
+      "surface_y": 13.0,
+      "clear_r": 54.0,
+      "color": [0.42, 0.92, 0.30],
+      "has_portal": true,
+      "desc": "Recessed concrete chemical vault with glowing green storage tanks and sewer corridor to Z2."
+    },
+    {
+      "id": "Z8",
+      "num": 8,
+      "short": "Crystal Cave",
+      "name": "Z8: Underground Crystal Cave",
+      "grid": [2.28, 2.28],
+      "portal_grid": [2.72, 2.55],
+      "portal_yaw": 115.0,
+      "surface_y": 18.0,
+      "clear_r": 48.0,
+      "color": [0.48, 0.88, 1.0],
+      "has_portal": true,
+      "desc": "Glowing cyan & magenta crystal cavern east of the waterfall, connected by root tunnel to Zone 9."
+    },
+    {
+      "id": "Z9",
+      "num": 9,
+      "short": "Root Maze",
+      "name": "Z9: Secret Root Maze",
+      "grid": [3.72, 3.08],
+      "portal_grid": [4.26, 3.92],
+      "portal_yaw": 152.0,
+      "surface_y": 14.0,
+      "clear_r": 56.0,
+      "color": [0.72, 0.50, 0.32],
+      "has_portal": true,
+      "desc": "Giant ancient tree root labyrinth hiding Fuse #3. Drop chalk arrows so you can find your way out!"
+    },
+    {
+      "id": "Z10",
+      "num": 10,
+      "short": "Rescue Hill",
+      "name": "Z10: Grand Exit Archway & Rescue Hill",
+      "grid": [6.25, 1.88],
+      "portal_grid": [5.88, 2.48],
+      "portal_yaw": 150.0,
+      "surface_y": 42.0,
+      "clear_r": 58.0,
+      "color": [0.32, 0.96, 0.58],
+      "has_portal": false,
+      "desc": "High rocky extraction mesa with stone stair archway, fenced Helipad, Barracks, Radio Tower & Extraction Radio."
+    }
+  ],
+  "landmarks": [
+    {"id": "waterfall", "name": "Waterfall", "grid": [1.30, 3.05], "surface_y": 11.5, "clear_r": 32.0, "kind": "water"},
+    {"id": "swamp", "name": "Swamp Marsh", "grid": [1.35, 8.88], "surface_y": 1.6, "clear_r": 76.0, "kind": "swamp"},
+    {"id": "logging_village", "name": "Abandoned Logging Village", "grid": [2.56, 6.26], "surface_y": 12.5, "clear_r": 56.0, "kind": "village"},
+    {"id": "crashed_heli", "name": "Crashed Rescue Helicopter", "grid": [3.48, 7.98], "surface_y": 11.8, "clear_r": 30.0, "kind": "wreck"},
+    {"id": "ruined_rail_bridge", "name": "Ruined Rail Bridge", "grid": [3.16, 4.65], "surface_y": 12.0, "clear_r": 22.0, "kind": "bridge"},
+    {"id": "south_rail_bridge", "name": "South Rail Bridge", "grid": [4.12, 6.72], "surface_y": 11.2, "clear_r": 22.0, "kind": "bridge"},
+    {"id": "ranger_outpost", "name": "Ranger Outpost", "grid": [5.16, 3.35], "surface_y": 16.0, "clear_r": 42.0, "kind": "outpost"},
+    {"id": "ranger_pond", "name": "Outpost Pond", "grid": [5.56, 3.88], "surface_y": 13.6, "clear_r": 28.0, "kind": "pond"},
+    {"id": "watchtower", "name": "Watchtower", "grid": [6.48, 4.28], "surface_y": 26.5, "clear_r": 26.0, "kind": "tower"}
+  ],
+  "campfires": [
+    {"id": "camp_start", "name": "Crash Site Campfire", "grid": [3.62, 8.68]},
+    {"id": "camp_village", "name": "Logging Village Campfire", "grid": [2.45, 5.95]},
+    {"id": "camp_outpost", "name": "Ranger Outpost Campfire", "grid": [5.22, 3.66]},
+    {"id": "camp_rescue", "name": "Rescue Hill Signal Fire", "grid": [5.68, 2.75]}
+  ],
+  "fuses": [
+    {"id": "fuse_z6", "label": "Fuse #1 (Z6 Quarry Tunnel)", "zone_id": "Z6", "grid": [7.35, 7.82]},
+    {"id": "fuse_z5", "label": "Fuse #2 (Z5 Military Bio-Lab)", "zone_id": "Z5", "grid": [8.75, 5.45]},
+    {"id": "fuse_z9", "label": "Fuse #3 (Z9 Secret Root Maze)", "zone_id": "Z9", "grid": [3.72, 3.08]}
+  ],
+  "upper_stream": [
+    [0.55, 1.38], [0.95, 1.82], [1.22, 2.22]
+  ],
+  "river_points": [
+    [1.30, 3.05],
+    [1.88, 3.68],
+    [2.56, 4.18],
+    [3.16, 4.65],
+    [3.50, 5.28],
+    [3.62, 6.05],
+    [4.12, 6.72],
+    [4.80, 7.45],
+    [5.38, 8.20],
+    [5.48, 9.08],
+    [5.15, 10.00]
+  ],
+  "dirt_roads": [
+    [[3.65, 8.95], [3.35, 8.50], [3.22, 7.85], [2.80, 7.12], [2.48, 6.42], [2.15, 5.95], [1.75, 5.38]],
+    [[2.25, 6.50], [1.95, 6.82], [1.66, 7.04]],
+    [[2.48, 6.42], [2.62, 5.65], [2.88, 4.92]],
+    [[5.02, 5.05], [5.12, 4.28], [5.52, 4.28], [5.72, 3.45], [5.28, 3.12], [5.78, 2.58]],
+    [[5.55, 4.78], [6.08, 4.48], [6.48, 4.28], [7.05, 3.92], [7.62, 3.72]],
+    [[6.58, 4.35], [7.35, 4.82], [8.14, 5.20]],
+    [[7.45, 4.88], [7.88, 5.75], [7.15, 6.58], [6.22, 6.75]]
+  ],
+  "rail_lines": [
+    [[3.25, 7.25], [4.12, 6.72], [5.02, 5.55], [5.95, 6.32], [6.76, 7.36]],
+    [[2.62, 4.98], [3.16, 4.65], [4.08, 4.98], [5.02, 5.55], [5.68, 5.08]],
+    [[6.76, 7.36], [6.75, 8.15], [7.22, 8.75], [7.92, 8.65], [8.25, 8.12]]
+  ],
+  "underground_links": [
+    {"from": "Z1", "to": "Z2", "label": "South Brick Tunnel", "waypoints": [[4.08, 9.02], [4.85, 8.20], [5.02, 7.05], [5.02, 5.55]], "style": "brick"},
+    {"from": "Z3", "to": "Z2", "label": "Sunken Cavern Line", "waypoints": [[1.66, 7.04], [2.98, 7.22], [4.12, 6.72], [5.02, 5.55]], "style": "wet_brick"},
+    {"from": "Z6", "to": "Z2", "label": "Quarry Rail Tunnel", "waypoints": [[6.76, 7.36], [5.92, 6.45], [5.02, 5.55]], "style": "rock"},
+    {"from": "Z4", "to": "Z2", "label": "Ancient Catacomb Tunnel", "waypoints": [[1.56, 5.15], [2.65, 5.05], [3.95, 5.35], [5.02, 5.55]], "style": "sandstone"},
+    {"from": "Z5", "to": "Z2", "label": "Bunker Service Corridor", "waypoints": [[8.14, 5.20], [7.02, 4.65], [5.85, 4.88], [5.02, 5.55]], "style": "bunker"},
+    {"from": "Z7", "to": "Z2", "label": "Toxic Sewer Main", "waypoints": [[7.62, 3.72], [6.88, 4.45], [5.85, 4.88], [5.02, 5.55]], "style": "sewer"},
+    {"from": "Z8", "to": "Z9", "label": "Crystal Root Passage", "waypoints": [[2.72, 2.55], [3.22, 2.95], [3.72, 3.08]], "style": "root"},
+    {"from": "Z9", "to": "Z2", "label": "Hidden Root Conduit", "waypoints": [[4.26, 3.92], [4.62, 4.72], [5.02, 5.55]], "style": "root"}
+  ]
+}

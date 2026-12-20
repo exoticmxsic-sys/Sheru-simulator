@@ -156,7 +156,7 @@ func _build_hud() -> void:
 	vbox.add_child(_zone_lbl)
 
 	_meta_lbl = Label.new()
-	_meta_lbl.text = "GRID: E10  |  FUSES: 0/3  |  SURFACE"
+	_meta_lbl.text = "GRID: D10  |  FUSES: 0/3  |  SURFACE"
 	_meta_lbl.add_theme_font_size_override("font_size", 11)
 	_meta_lbl.add_theme_color_override("font_color", Color(0.76, 0.92, 0.84))
 	vbox.add_child(_meta_lbl)
@@ -306,20 +306,22 @@ func _build_hud() -> void:
 			_wind_arrow_ui.pivot_offset = Vector2(27, 27)
 			wind_box.add_child(_wind_arrow_ui)
 
-	# Bottom-Left Virtual Joystick (FIXED inside safe area, real Pack 04 JoystickBG + Handle!)
+	# Bottom-Left Virtual Joystick (safe area anchored inside screen with clean Pack 04 sprites)
 	_joy_bg = Control.new()
 	_joy_bg.anchor_left = 0.0
 	_joy_bg.anchor_right = 0.0
 	_joy_bg.anchor_top = 1.0
 	_joy_bg.anchor_bottom = 1.0
-	_joy_bg.offset_left = 44
-	_joy_bg.offset_top = -(44.0 + JOY_SIZE)
-	_joy_bg.offset_right = 44.0 + JOY_SIZE
-	_joy_bg.offset_bottom = -44
+	_joy_bg.offset_left = 40
+	_joy_bg.offset_top = -(40.0 + JOY_SIZE)
+	_joy_bg.offset_right = 40.0 + JOY_SIZE
+	_joy_bg.offset_bottom = -40
 	_joy_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_joy_bg)
 
-	var jbg_tex: Texture2D = _load_tex("res://assets/04_controls_hud/controls/JoystickBG.png")
+	var jbg_tex: Texture2D = _load_tex("res://assets/04_controls_hud/controls/JoystickBG_Opaque.png")
+	if jbg_tex == null:
+		jbg_tex = _load_tex("res://assets/04_controls_hud/controls/JoystickBG.png")
 	if jbg_tex == null:
 		jbg_tex = _load_tex("res://assets/04_controls_hud/controls/Joystick.png")
 	if jbg_tex:
@@ -328,7 +330,7 @@ func _build_hud() -> void:
 		tr.set_anchors_preset(Control.PRESET_FULL_RECT)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tr.modulate = Color(1, 1, 1, 0.82)
+		tr.modulate = Color(1, 1, 1, 0.85)
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_joy_bg.add_child(tr)
 	else:
@@ -352,7 +354,7 @@ func _build_hud() -> void:
 		trk.position = home
 		trk.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		trk.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		trk.modulate = Color(1, 0.96, 0.88, 0.92)
+		trk.modulate = Color(1, 0.96, 0.88, 0.94)
 		trk.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_joy_bg.add_child(trk)
 		_joy_knob = trk
@@ -368,21 +370,32 @@ func _build_hud() -> void:
 		_joy_bg.add_child(kp)
 		_joy_knob = kp
 
-	# Bottom-Right REAL BIG Pack 04 Round Buttons (no cramped rectangular boxes!)
+	# Bottom-Right Big Clean Gun-Free Pack 04 Round Buttons (generous safe margins & >=14px spacing)
 	var btn_anchor := Control.new()
 	btn_anchor.anchor_left = 1.0
 	btn_anchor.anchor_top = 1.0
 	btn_anchor.anchor_right = 1.0
 	btn_anchor.anchor_bottom = 1.0
-	btn_anchor.offset_left = -384
-	btn_anchor.offset_top = -318
+	btn_anchor.offset_left = -410
+	btn_anchor.offset_top = -334
 	btn_anchor.offset_right = -24
-	btn_anchor.offset_bottom = -24
+	btn_anchor.offset_bottom = -22
 	btn_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(btn_anchor)
 
-	# Row 1 (upper utility arc)
-	var cam_res: Dictionary = _make_round_pack04_btn(btn_anchor, "TPS", "Atlas_Eye.png", "Atlas_ButtonRound2.png", Vector2(262, 0), 86.0, func():
+	# Row 1 (upper utility arc: CHALK, LIGHT, CAMERA)
+	_make_round_pack04_btn(btn_anchor, "CHALK", "DogNameEdit.png", "Atlas_ButtonRound5.png", Vector2(38, 16), 84.0, func():
+		if player:
+			player.mark_chalk()
+	)
+
+	_make_round_pack04_btn(btn_anchor, "LIGHT", "Fire_UI.png", "Atlas_ButtonRound3.png", Vector2(150, 4), 86.0, func():
+		if player:
+			player.cycle_light()
+			GameManager.play_ui_sfx("beep")
+	)
+
+	var cam_res: Dictionary = _make_round_pack04_btn(btn_anchor, "TPS", "Atlas_Eye.png", "Atlas_ButtonRound2.png", Vector2(276, 4), 86.0, func():
 		if player:
 			player.toggle_camera()
 			GameManager.play_ui_sfx("beep")
@@ -391,37 +404,26 @@ func _build_hud() -> void:
 	)
 	_cam_lbl = cam_res["label"]
 
-	_make_round_pack04_btn(btn_anchor, "LIGHT", "Atlas_Aim.png", "Atlas_ButtonRound3.png", Vector2(158, 4), 86.0, func():
-		if player:
-			player.cycle_light()
-			GameManager.play_ui_sfx("beep")
-	)
-
-	_make_round_pack04_btn(btn_anchor, "CHALK", "Atlas_Mark.png", "Atlas_ButtonRound5.png", Vector2(54, 18), 84.0, func():
-		if player:
-			player.mark_chalk()
-	)
-
-	# Row 2 (primary big thumb actions: USE + JUMP!)
-	_make_round_pack04_btn(btn_anchor, "USE", "Atlas_Hand.png", "Atlas_ButtonRound1.png", Vector2(138, 108), 102.0, func():
+	# Row 2 (primary big thumb actions: USE + JUMP)
+	_make_round_pack04_btn(btn_anchor, "USE", "Atlas_Hand.png", "Atlas_ButtonRound1.png", Vector2(128, 108), 104.0, func():
 		if player:
 			player.try_interact()
 	)
 
-	_make_round_pack04_btn(btn_anchor, "JUMP", "Atlas_Jump.png", "Atlas_ButtonRound4.png", Vector2(252, 96), 106.0, func():
+	_make_round_pack04_btn(btn_anchor, "JUMP", "Atlas_JumpArrow.png", "Atlas_ButtonRound4.png", Vector2(256, 98), 110.0, func():
 		if player:
 			player.trigger_jump()
 			GameManager.play_ui_sfx("swoosh")
 	)
 
 	# Row 3 (bottom stance actions: CROUCH + RUN)
-	_make_round_pack04_btn(btn_anchor, "CROUCH", "Atlas_Crouch.png", "Atlas_ButtonRound5.png", Vector2(158, 212), 88.0, func():
+	_make_round_pack04_btn(btn_anchor, "CROUCH", "icon_arrow_30.png", "Atlas_ButtonRound5.png", Vector2(146, 224), 86.0, func():
 		if player:
 			player.toggle_crouch()
 			GameManager.play_ui_sfx("beep")
 	)
 
-	var spr_res: Dictionary = _make_round_pack04_btn(btn_anchor, "RUN", "Atlas_Run.png", "Atlas_ButtonRound2.png", Vector2(262, 208), 92.0, func():
+	var spr_res: Dictionary = _make_round_pack04_btn(btn_anchor, "RUN", "Atlas_Run.png", "Atlas_ButtonRound2.png", Vector2(268, 218), 92.0, func():
 		GameManager.sprint_held = not GameManager.sprint_held
 		GameManager.play_ui_sfx("beep")
 		if _sprint_lbl:

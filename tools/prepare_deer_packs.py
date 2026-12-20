@@ -104,38 +104,26 @@ MOUNTAINS_KEEP = {
 }
 
 HUD_CONTROLS_KEEP = {
+    "JoystickBG_Opaque.png",
     "JoystickBG.png",
-    "Joystick.png",
     "Atlas_JoystickHandle.png",
     "Atlas_ButtonRound1.png",
     "Atlas_ButtonRound2.png",
     "Atlas_ButtonRound3.png",
     "Atlas_ButtonRound4.png",
     "Atlas_ButtonRound5.png",
-    "ButtonRound1.png",
-    "ButtonRound2.png",
-    "Atlas_Jump.png",
-    "Atlas_Crouch.png",
+    "Atlas_JumpArrow.png",
+    "icon_arrow_30.png",
     "Atlas_Run.png",
-    "Atlas_Aim.png",
-    "Atlas_Eye.png",
-    "Atlas_HawkEye.png",
     "Atlas_Hand.png",
-    "Atlas_Mark.png",
-    "Atlas_Binoculars.png",
-    "Atlas_Radio.png",
-    "Atlas_Sound.png",
-    "Atlas_Touch.png",
-    "Atlas_Bar.png",
-    "Atlas_Blood.png",
-    "BloodSplatter.png",
-    "CompassSpinningWheelBg.png",
-    "CompassSpinningWheelSideArrow.png",
-    "CompassSpinningWheelSideElement.png",
+    "Fire UI.png",
+    "DogNameEdit.png",
+    "Atlas_Eye.png",
+    "Atlas_CustomMarker.png",
+    "RadioTowerIcon.png",
     "Btn_Close1.png",
-    "Button2.png",
-    "Button3.png",
-    "SettingsIcon.png",
+    "CompassSpinningWheelBg.png",
+    "BloodSplatter.png",
 }
 
 WEATHER_VFX_KEEP = {
@@ -240,26 +228,23 @@ def wav_to_ogg(wav_bytes: bytes, out_ogg: Path, tmp_dir: Path) -> None:
 
 
 def stage_pack_01(zip_path: Path) -> None:
-    """Stage realistic ground textures + grass fronds from Pack 01 (NO green Colorado terrain swap!)."""
+    """Stage ColoradoTerrain_mesh.glb for organic height micro-relief + foliage cards from Pack 01."""
     out_p1 = ASSETS_DIR / "01_map_terrain"
-    gtex_out = out_p1 / "ground_textures"
-    gtex_out.mkdir(parents=True, exist_ok=True)
     grass_out = out_p1 / "grass_and_foliage"
     grass_out.mkdir(parents=True, exist_ok=True)
+    raw_terr = RAW_GLB_DIR / "terrains"
+    raw_terr.mkdir(parents=True, exist_ok=True)
 
-    kept_tex = 0
     with zipfile.ZipFile(zip_path) as zf:
-        for n in sorted(zf.namelist()):
-            if n.startswith("01_Map_Terrain_And_Ground/ground_textures/") and n.lower().endswith((".png", ".jpg")):
-                fname = Path(n).name
-                # Keep all ground textures resized to 512px for crisp low-VRAM mobile splatting
-                save_resized_png(zf.read(n), gtex_out / fname, max_dim=512)
-                kept_tex += 1
+        c_glb = "01_Map_Terrain_And_Ground/terrains/ColoradoTerrain/ColoradoTerrain_mesh.glb"
+        if c_glb in zf.namelist():
+            (raw_terr / "ColoradoTerrain_mesh.glb").write_bytes(zf.read(c_glb))
+            print("[PackFetch] Staged Deer ColoradoTerrain_mesh.glb for base relief fusion.")
         for gf in ("GrassFrond01AlbedoAlpha 1.png", "Grass01a_AlbedoTransparency.png", "Grass01c_AlbedoTransparency.png"):
             zp = f"01_Map_Terrain_And_Ground/grass_and_foliage/{gf}"
             if zp in zf.namelist():
                 save_resized_png(zf.read(zp), grass_out / gf.replace(" ", "_"), max_dim=512)
-    print(f"[PackFetch] Staged Pack 01 ground textures ({kept_tex}) & foliage cards.")
+    print("[PackFetch] Staged Pack 01 foliage cards.")
 
 
 def stage_pack_02(zip_path: Path) -> None:
@@ -342,7 +327,8 @@ def stage_pack_04(zip_path: Path, tmp_dir: Path) -> None:
 
         for nm in sorted(HUD_CONTROLS_KEEP):
             if nm in by_basename:
-                save_resized_png(zf.read(by_basename[nm]), out_p4 / "controls" / nm, max_dim=512)
+                clean_nm = nm.replace(" ", "_")
+                save_resized_png(zf.read(by_basename[nm]), out_p4 / "controls" / clean_nm, max_dim=512)
                 found.add(nm)
 
         for nm in sorted(UI_AUDIO_KEEP):

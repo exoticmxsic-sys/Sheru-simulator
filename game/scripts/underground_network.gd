@@ -20,8 +20,9 @@ static func build_network(parent: Node3D) -> Dictionary:
 	var mat_rock: StandardMaterial3D = _pbr("cavern_rock", 0.0, 0.88, 3.0)
 	var mat_root: StandardMaterial3D = _pbr("wood_plank", 0.0, 0.92, 2.0)
 	mat_root.albedo_color = Color(0.45, 0.31, 0.19)
-	var mat_sand: StandardMaterial3D = _pbr("concrete_tunnel", 0.0, 0.90, 2.5)
-	mat_sand.albedo_color = Color(0.72, 0.63, 0.46)
+	var mat_sand: StandardMaterial3D = _pbr("sandstone_ruins", 0.0, 0.88, 2.5)
+	var mat_subway: StandardMaterial3D = _pbr("subway_tiles", 0.05, 0.56, 2.5)
+	var mat_sludge: StandardMaterial3D = _pbr("toxic_sludge", 0.04, 0.52, 2.5)
 	var mat_bunker: StandardMaterial3D = _pbr("concrete_tunnel", 0.10, 0.75, 2.5)
 	mat_bunker.albedo_color = Color(0.42, 0.47, 0.50)
 
@@ -31,9 +32,9 @@ static func build_network(parent: Node3D) -> Dictionary:
 	water_mat.shader = load("res://shaders/water_flooded.gdshader")
 
 	# Z2: Central Mega Subway Hub (34x34)
-	_build_room(parent, o, Vector3(34.0, 7.2, 34.0), mat_conc, mat_brick, mat_conc, {
+	_build_room(parent, o, Vector3(34.0, 7.2, 34.0), mat_subway, mat_brick, mat_conc, {
 		"S": [Vector2(-2.0, 7.4)],
-		"N": [Vector2(6.0, 6.8)],
+		"N": [Vector2(-6.0, 5.8), Vector2(6.0, 6.8)],
 		"E": [Vector2(-8.0, 7.0), Vector2(8.0, 7.6)],
 		"W": [Vector2(-8.0, 6.8), Vector2(8.0, 7.2)],
 	})
@@ -44,6 +45,7 @@ static func build_network(parent: Node3D) -> Dictionary:
 			_box(parent, o + Vector3(px, 3.6, pz), Vector3(1.6, 7.2, 1.6), mat_conc, true)
 	_light(parent, o + Vector3(-6.0, 5.4, -6.0), Color(1.0, 0.72, 0.32), 26.0, 2.4)
 	_light(parent, o + Vector3(6.0, 5.4, 6.0), Color(1.0, 0.72, 0.32), 26.0, 2.4)
+	_spawn_glb(parent, PLACEHOLDERS + "subway_tile_arch.glb", o + Vector3(-2.0, 0.0, 14.5), 0.0)
 	_spawn_glb(parent, CUSTOM_ENV + "mining_locomotive.glb", o + Vector3(-9.0, 0.0, 0.0), 90.0)
 	_spawn_glb(parent, CUSTOM_PROPS + "ore_cart.glb", o + Vector3(-1.5, 0.0, 0.0), 90.0)
 	_spawn_glb(parent, CUSTOM_PROPS + "rail_handcar.glb", o + Vector3(0.0, 0.0, -9.5), 0.0)
@@ -52,7 +54,7 @@ static func build_network(parent: Node3D) -> Dictionary:
 	_spawn_glb(parent, CUSTOM_ENV + "catwalk_stairs.glb", o + Vector3(13.0, 0.0, -12.0), 180.0)
 	_spawn_glb(parent, CUSTOM_TUNNELS + "vent_duct.glb", o + Vector3(-13.5, 0.0, 12.0), 0.0)
 	_spawn_glb(parent, CUSTOM_PROPS + "exhaust_fan.glb", o + Vector3(13.0, 1.2, 12.0), -90.0)
-	_label(parent, o + Vector3(0.0, 5.2, -14.0), "Z2: CENTRAL MEGA SUBWAY HUB\nS: Z1 Start | E: Z5 Bunker / Z6 Quarry | W: Z3 / Z4 | N: Z7 Sewer", Color(1.0, 0.86, 0.34))
+	_label(parent, o + Vector3(0.0, 5.2, -14.0), "Z2: CENTRAL MEGA SUBWAY HUB\nS: Z1 | E: Z5 / Z6 | W: Z3 / Z4 | N: Z7 Sewer & Z9 Root", Color(1.0, 0.86, 0.34))
 	_spawn_interactable(parent, InteractScript.ItemKind.PORTAL_EXIT, o + Vector3(-12.0, 0.0, -15.2), "Z2", "EXIT -> Z2 SURFACE")
 	spawns["Z2"] = o + Vector3(-12.0, 0.9, -10.0)
 	_spawn_interactable(parent, InteractScript.ItemKind.MEDKIT, o + Vector3(13.0, 0.0, -11.0), "", "Hub Medkit")
@@ -119,6 +121,7 @@ static func build_network(parent: Node3D) -> Dictionary:
 	pool.position = z3 + Vector3(0.0, 0.14, 0.0)
 	pool.material_override = water_mat
 	parent.add_child(pool)
+	_spawn_glb(parent, PLACEHOLDERS + "wooden_rowboat.glb", z3 + Vector3(-4.5, 0.20, -4.0), 42.0)
 	_spawn_glb(parent, CUSTOM_ENV + "inflatable_raft.glb", z3 + Vector3(2.5, 0.2, 4.0), -25.0)
 	_spawn_mushrooms(parent, z3 + Vector3(-8.5, 0.0, -6.5), mush_mat)
 	_spawn_interactable(parent, InteractScript.ItemKind.PORTAL_EXIT, z3 + Vector3(-9.5, 0.0, 0.0), "Z3", "EXIT -> Z3 CAVERN")
@@ -147,8 +150,9 @@ static func build_network(parent: Node3D) -> Dictionary:
 
 	# Z7: Toxic Sewer & Chemical Vault
 	var z7: Vector3 = WorldMapData.get_zone_ug_pos("Z7")
-	_build_room(parent, z7, Vector3(18.0, 5.8, 18.0), mat_conc, mat_conc, mat_conc, {"S": [Vector2(-3.0, 6.8)]})
-	_build_corridor(parent, o + Vector3(6.0, 0.0, -16.8), z7 + Vector3(-3.0, 0.0, 8.8), 5.6, 4.6, mat_conc, mat_conc, false, true)
+	_build_room(parent, z7, Vector3(18.0, 5.8, 18.0), mat_conc, mat_conc, mat_sludge, {"S": [Vector2(-3.0, 6.8)]})
+	_build_corridor(parent, o + Vector3(6.0, 0.0, -16.8), z7 + Vector3(-3.0, 0.0, 8.8), 5.6, 4.6, mat_conc, mat_sludge, false, true)
+	_spawn_glb(parent, PLACEHOLDERS + "toxic_sludge_pool.glb", z7 + Vector3(-0.5, 0.02, 2.0), 0.0, 0.75)
 	_spawn_glb(parent, PLACEHOLDERS + "chemical_vat.glb", z7 + Vector3(-4.5, 0.0, -4.5), 0.0, 0.85)
 	_spawn_glb(parent, PLACEHOLDERS + "chemical_vat.glb", z7 + Vector3(3.5, 0.0, -4.5), 180.0, 0.85)
 	_spawn_glb(parent, CUSTOM_TUNNELS + "vent_duct.glb", z7 + Vector3(5.8, 0.0, 2.0), 90.0)
@@ -158,7 +162,7 @@ static func build_network(parent: Node3D) -> Dictionary:
 	spawns["Z7"] = z7 + Vector3(0.0, 0.9, -2.5)
 	_light(parent, z7 + Vector3(0.0, 4.0, -3.5), Color(0.35, 1.0, 0.28), 19.0, 2.5)
 
-	# Z8: Crystal Cave + Z9: Secret Root Maze
+	# Z8: Crystal Cave + Z9: Secret Root Maze + Hidden Root Conduit -> Z2
 	var z8: Vector3 = WorldMapData.get_zone_ug_pos("Z8")
 	var z9: Vector3 = WorldMapData.get_zone_ug_pos("Z9")
 	_build_room(parent, z8, Vector3(20.0, 7.2, 20.0), mat_rock, mat_rock, mat_rock, {"E": [Vector2(0.0, 6.2)]})
@@ -181,7 +185,8 @@ static func build_network(parent: Node3D) -> Dictionary:
 	_spawn_glb(parent, PLACEHOLDERS + "root_arch.glb", z8.lerp(z9, 0.5), 90.0)
 	_label(parent, z8.lerp(z9, 0.5) + Vector3(0.0, 3.3, 0.0), "SECRET ROOT PASSAGE", Color(0.75, 0.95, 1.0))
 
-	_build_room(parent, z9, Vector3(28.0, 5.8, 28.0), mat_root, mat_rock, mat_root, {"W": [Vector2(0.0, 6.2)]})
+	_build_room(parent, z9, Vector3(28.0, 5.8, 28.0), mat_root, mat_rock, mat_root, {"W": [Vector2(0.0, 6.2)], "S": [Vector2(8.0, 5.8)]})
+	_build_corridor(parent, z9 + Vector3(8.0, 0.0, 13.8), o + Vector3(-6.0, 0.0, -16.8), 5.2, 4.6, mat_root, mat_rock, false, true)
 	_spawn_glb(parent, PLACEHOLDERS + "root_maze_wall.glb", z9 + Vector3(-5.0, 0.0, -4.0), 90.0, 1.2)
 	_spawn_glb(parent, PLACEHOLDERS + "root_maze_wall.glb", z9 + Vector3(2.5, 0.0, 4.0), 90.0, 1.2)
 	_spawn_glb(parent, PLACEHOLDERS + "root_maze_wall.glb", z9 + Vector3(6.0, 0.0, -5.5), 0.0, 1.2)
@@ -190,8 +195,8 @@ static func build_network(parent: Node3D) -> Dictionary:
 	_spawn_trap(parent, TrapScript.TrapKind.FRAGILE_FLOOR, z9 + Vector3(0.0, 0.0, 0.0))
 	_spawn_creature(parent, CreatureScript.CreatureType.SHADOW_CREATURE, z9 + Vector3(8.5, 0.0, -1.0))
 	_spawn_interactable(parent, InteractScript.ItemKind.FUSE_ITEM, z9 + Vector3(9.5, 0.0, -9.5), "fuse_z9", "Fuse #3 (Secret Root Maze)")
-	_spawn_interactable(parent, InteractScript.ItemKind.PORTAL_EXIT, z9 + Vector3(0.0, 0.0, 12.6), "Z9", "EXIT -> Z9 ROOT MAZE")
-	spawns["Z9"] = z9 + Vector3(0.0, 0.9, 7.5)
+	_spawn_interactable(parent, InteractScript.ItemKind.PORTAL_EXIT, z9 + Vector3(-6.5, 0.0, 12.2), "Z9", "EXIT -> Z9 ROOT MAZE")
+	spawns["Z9"] = z9 + Vector3(-6.5, 0.9, 7.5)
 	_label(parent, z9 + Vector3(0.0, 4.2, -11.5), "Z9: SECRET ROOT MAZE — FUSE #3\n(Use CHALK Button to Mark Your Way!)", Color(1.0, 0.78, 0.42))
 	_light(parent, z9 + Vector3(0.0, 4.2, 0.0), Color(0.95, 0.65, 0.30), 20.0, 2.2)
 

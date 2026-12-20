@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-SIZE = 1024
+SIZE = 768
 
 
 def _make_seamless(arr: np.ndarray, margin_frac: float = 0.08) -> np.ndarray:
@@ -170,6 +170,10 @@ STRUCT_AI_TUNING = {
     "wood_plank": (3.8, 0.86),
     "fabric_khaki": (2.0, 0.88),
     "jungle_earth": (3.8, 0.90),
+    "sandstone_ruins": (4.2, 0.88),
+    "subway_tiles": (3.4, 0.62),
+    "shingle_roof": (4.0, 0.88),
+    "toxic_sludge": (3.4, 0.52),
 }
 
 SYNTH_PRESETS = {

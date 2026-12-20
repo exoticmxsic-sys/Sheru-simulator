@@ -21,7 +21,7 @@ var _hud: CanvasLayer
 var _terrain_mesh: MeshInstance3D = null
 var _terrain_body: StaticBody3D = null
 var _height_grid: PackedFloat32Array = PackedFloat32Array()
-var _grid_res: int = 161
+var _grid_res: int = 201
 var _world_size: float = WorldMapData.WORLD_SIZE
 
 var _surface_portal_spawns: Dictionary = {}
@@ -157,7 +157,7 @@ func _load_exact_heightmap() -> void:
 		return
 	var d: Dictionary = parsed
 	_world_size = float(d.get("world_size", WorldMapData.WORLD_SIZE))
-	_grid_res = int(d.get("resolution", 161))
+	_grid_res = int(d.get("resolution", 201))
 	var arr: Array = d.get("heights", [])
 	_height_grid = PackedFloat32Array()
 	_height_grid.resize(arr.size())
@@ -265,11 +265,11 @@ func _spawn_dense_evergreen_forest() -> void:
 	for _i in range(proto_meshes.size()):
 		per_proto.append([])
 
-	var total_target: int = 2300
+	var total_target: int = 2500
 	var placed: int = 0
 	var tries: int = 0
 	var q_xz: Vector2 = WorldMapData.get_zone_surface_xz("Z6")
-	var sw_xz: Vector2 = WorldMapData.grid_to_xz(1.75, 8.65)
+	var sw_xz: Vector2 = WorldMapData.grid_to_xz(1.35, 8.88)
 	while placed < total_target and tries < total_target * 4:
 		tries += 1
 		var wx: float = rng.randf_range(30.0, _world_size - 30.0)
@@ -278,13 +278,13 @@ func _spawn_dense_evergreen_forest() -> void:
 		if not WorldMapData.is_clear_for_tree(pxz):
 			continue
 		# Keep quarry interior sparse
-		if pxz.distance_to(q_xz) < 88.0:
+		if pxz.distance_to(q_xz) < 96.0:
 			continue
 		var wy: float = _sample_terrain_y(wx, wz)
 		if wy > 64.0:
 			continue
 		# Slightly sparser trees right in middle of swamp marsh
-		if pxz.distance_to(sw_xz) < 85.0 and rng.randf() < 0.55:
+		if pxz.distance_to(sw_xz) < 88.0 and rng.randf() < 0.65:
 			continue
 		var rot_y: float = rng.randf() * TAU
 		var ws: float = rng.randf_range(0.88, 1.55)

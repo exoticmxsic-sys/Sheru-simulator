@@ -39,6 +39,7 @@ var flashlight_model_node: Node3D = null
 var collider_shape: CollisionShape3D
 
 var _skel: Skeleton3D = null
+var _anim_player: AnimationPlayer = null
 var _bones: Dictionary = {}
 var _bone_rest: Dictionary = {}
 var _interact_ray: RayCast3D = null
@@ -93,13 +94,15 @@ func _build_player_rig() -> void:
 	visual_root = Node3D.new()
 	body_pivot.add_child(visual_root)
 
-	# REAL Auto-Rigged Kabir Hero GLB (from user's 5c6f0693...zip) — NO wooden placeholder!
-	var kabir_path: String = "res://assets_generated/custom/characters_creatures/kabir.glb"
+	# Prefer user-provided rigged+animated Kabir if dropped in; otherwise use our auto-rigged real Kabir GLB!
+	var rigged_path: String = "res://assets_generated/custom/characters_creatures/kabir_rigged.glb"
+	var kabir_path: String = rigged_path if ResourceLoader.exists(rigged_path) else "res://assets_generated/custom/characters_creatures/kabir.glb"
 	if ResourceLoader.exists(kabir_path):
 		var packed: PackedScene = load(kabir_path) as PackedScene
 		if packed:
 			var inst: Node3D = packed.instantiate() as Node3D
 			visual_root.add_child(inst)
+			_anim_player = _find_anim_player(inst)
 			_skel = _find_skeleton(inst)
 			if _skel:
 				for bname: String in ["Hips", "Spine", "Head", "ArmL", "ArmR", "ThighL", "ThighR", "ShinL", "ShinR"]:
@@ -235,6 +238,16 @@ func _find_skeleton(node: Node) -> Skeleton3D:
 		return node
 	for ch in node.get_children():
 		var res: Skeleton3D = _find_skeleton(ch)
+		if res:
+			return res
+	return null
+
+
+func _find_anim_player(node: Node) -> AnimationPlayer:
+	if node is AnimationPlayer:
+		return node
+	for ch in node.get_children():
+		var res: AnimationPlayer = _find_anim_player(ch)
 		if res:
 			return res
 	return null
@@ -472,6 +485,25 @@ func _animate_character(horiz_speed: float, delta: float) -> void:
 	torch_holder.position.y = 1.24 + sin(_walk_phase * 2.0) * 0.02
 	if cam_mode == CameraMode.FIRST_PERSON:
 		fps_cam_target.position.y = 0.02 + absf(sin(_walk_phase)) * 0.032 * minf(1.0, horiz_speed / 4.5)
+
+	if _anim_player:
+		var clips: PackedStringArray = _anim_player.get_animation_list()
+		var desired: PackedStringArray
+		if not is_on_floor():
+			desired = PackedStringArray(["jump", "Jump", "fall", "Fall"])
+		elif horiz_speed > 5.8:
+			desired = PackedStringArray(["run", "Run", "sprint", "Sprint", "walk", "Walk"])
+		elif is_crouching:
+			desired = PackedStringArray(["crouch", "Crouch", "walk", "Walk", "idle", "Idle"])
+		elif horiz_speed > 0.35:
+			desired = PackedStringArray(["walk", "Walk", "run", "Run"])
+		else:
+			desired = PackedStringArray(["idle", "Idle", "breathing", "Stand"])
+		for nm: String in desired:
+			if nm in clips:
+				if _anim_player.current_animation != nm:
+					_anim_player.play(nm, 0.16)
+				return
 
 	if _skel and not _bones.is_empty():
 		var leg_ang: float = sw * 0.44

@@ -38,7 +38,7 @@ jobs:
             /opt/blender
             ~/.local/share/godot/export_templates
             /tmp/deer_packs_cache
-          key: godot-${{ env.GODOT_VERSION }}-blender-${{ env.BLENDER_VERSION }}-packs-v3
+          key: godot-${{ env.GODOT_VERSION }}-blender-${{ env.BLENDER_VERSION }}-packs-v4
 
       - name: Install Blender 4.2.23 LTS, Godot 4.7.2 & Python imaging deps
         run: |
@@ -200,9 +200,10 @@ jobs:
               assert zf.testzip() is None
               names = zf.namelist()
               print("APK entries:", len(names))
-              for pat in ["lib/", "assets/", "AndroidManifest.xml", "classes.dex", "icon.png", "brick_tunnel_albedo", "forest_earth_albedo", "servier_2km_terrain", "kabir.glb", "helipad_pad", "mining_locomotive", "shadow_crawler", "JoystickBG", "Atlas_ButtonRound"]:
+              for pat in ["lib/", "assets/", "AndroidManifest.xml", "classes.dex", "icon.png", "brick_tunnel_albedo", "forest_earth_albedo", "sandstone_ruins_albedo", "subway_tiles_albedo", "shingle_roof_albedo", "toxic_sludge_albedo", "servier_2km_terrain", "kabir.glb", "helipad_pad", "mining_locomotive", "shadow_crawler", "quarry_headframe", "tunnel_drill_tbm", "wooden_rowboat", "chainlink_fence", "JoystickBG_Opaque", "Atlas_JumpArrow", "Fire_UI", "DogNameEdit", "icon_arrow_30", "Atlas_ButtonRound"]:
                   hits = [n for n in names if pat in n]
                   print(f"  match {pat!r}: {len(hits)} -> {hits[:3]}")
+                  assert len(hits) > 0, f"Missing expected APK asset pattern: {pat}"
           '
 
       - name: Upload Servier Game APK, AAB & Processed Blender GLBs

@@ -24,18 +24,18 @@ const WEATHER_NAMES: PackedStringArray = [
 # Sequential inspection tour covering all 10 Zones + major Surface Landmarks
 const TOUR_SPOTS: Array = [
 	{"kind": "zone", "id": "Z1", "label": "Z1 Start Tunnel"},
-	{"kind": "landmark", "grid": Vector2(3.48, 8.05), "label": "Crashed Helicopter"},
-	{"kind": "landmark", "grid": Vector2(1.75, 8.65), "label": "Swamp Marsh"},
+	{"kind": "landmark", "grid": Vector2(3.48, 7.98), "label": "Crashed Helicopter"},
+	{"kind": "landmark", "grid": Vector2(1.35, 8.88), "label": "Swamp Marsh"},
 	{"kind": "zone", "id": "Z3", "label": "Z3 Flooded Cavern"},
-	{"kind": "landmark", "grid": Vector2(2.68, 6.22), "label": "Logging Village"},
+	{"kind": "landmark", "grid": Vector2(2.56, 6.26), "label": "Logging Village"},
 	{"kind": "zone", "id": "Z4", "label": "Z4 Temple Ruins"},
 	{"kind": "zone", "id": "Z2", "label": "Z2 Mega Subway Hub"},
-	{"kind": "landmark", "grid": Vector2(3.38, 4.45), "label": "Ruined Rail Bridge"},
+	{"kind": "landmark", "grid": Vector2(3.16, 4.65), "label": "Ruined Rail Bridge"},
 	{"kind": "zone", "id": "Z9", "label": "Z9 Root Maze"},
 	{"kind": "zone", "id": "Z8", "label": "Z8 Crystal Cave"},
-	{"kind": "landmark", "grid": Vector2(1.52, 2.38), "label": "NW Waterfall"},
-	{"kind": "landmark", "grid": Vector2(5.22, 3.45), "label": "Ranger Outpost"},
-	{"kind": "landmark", "grid": Vector2(6.48, 4.42), "label": "Watchtower"},
+	{"kind": "landmark", "grid": Vector2(1.30, 3.05), "label": "NW Waterfall"},
+	{"kind": "landmark", "grid": Vector2(5.16, 3.35), "label": "Ranger Outpost"},
+	{"kind": "landmark", "grid": Vector2(6.48, 4.28), "label": "Watchtower"},
 	{"kind": "zone", "id": "Z7", "label": "Z7 Chemical Vault"},
 	{"kind": "zone", "id": "Z5", "label": "Z5 Military Bunker"},
 	{"kind": "zone", "id": "Z6", "label": "Z6 Mining Quarry"},
@@ -54,7 +54,7 @@ var bunker_powered: bool = false
 var mission_complete: bool = false
 var current_zone: String = "Z1: Collapsed Start Tunnel"
 var current_zone_id: String = "Z1"
-var current_grid_cell: String = "E10"
+var current_grid_cell: String = "D10"
 var chalk_marks_count: int = 0
 var player_world_pos: Vector3 = Vector3.ZERO
 var player_yaw: float = 0.0

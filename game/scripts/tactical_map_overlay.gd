@@ -242,9 +242,9 @@ class _BlueprintCanvas extends Control:
 		var font: Font = ThemeDB.fallback_font
 
 		draw_rect(mr, Color(0.56, 0.66, 0.44, 1.0))
-		draw_circle(_grid_to_px(mr, Vector2(1.75, 8.65)), mr.size.x * 0.12, Color(0.40, 0.49, 0.31, 0.72))
-		draw_circle(_grid_to_px(mr, Vector2(7.45, 8.05)), mr.size.x * 0.085, Color(0.64, 0.54, 0.38, 0.85))
-		draw_circle(_grid_to_px(mr, Vector2(6.35, 1.95)), mr.size.x * 0.08, Color(0.55, 0.58, 0.46, 0.85))
+		draw_circle(_grid_to_px(mr, Vector2(1.35, 8.88)), mr.size.x * 0.12, Color(0.40, 0.49, 0.31, 0.72))
+		draw_circle(_grid_to_px(mr, Vector2(7.48, 7.98)), mr.size.x * 0.088, Color(0.64, 0.54, 0.38, 0.85))
+		draw_circle(_grid_to_px(mr, Vector2(6.25, 1.88)), mr.size.x * 0.082, Color(0.55, 0.58, 0.46, 0.85))
 
 		var grid_col := Color(0.28, 0.24, 0.18, 0.35)
 		for i in range(11):
@@ -259,11 +259,14 @@ class _BlueprintCanvas extends Control:
 				draw_string(font, Vector2(cx - 4.0, mr.position.y - 7.0), WorldMapData.COL_LETTERS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.26, 0.20, 0.12))
 				draw_string(font, Vector2(mr.position.x - 20.0, ry + 4.0), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.26, 0.20, 0.12))
 
+		var upts: PackedVector2Array = WorldMapData.get_upper_stream_points()
+		for i in range(upts.size() - 1):
+			draw_line(_grid_to_px(mr, upts[i]), _grid_to_px(mr, upts[i + 1]), Color(0.24, 0.56, 0.78, 0.92), mr.size.x * 0.015, true)
 		var rpts: PackedVector2Array = WorldMapData.get_river_grid_points()
 		for i in range(rpts.size() - 1):
 			draw_line(_grid_to_px(mr, rpts[i]), _grid_to_px(mr, rpts[i + 1]), Color(0.24, 0.56, 0.78, 0.92), mr.size.x * 0.022, true)
-		draw_circle(_grid_to_px(mr, Vector2(5.55, 3.92)), mr.size.x * 0.026, Color(0.24, 0.56, 0.78, 0.92))
-		draw_circle(_grid_to_px(mr, Vector2(1.45, 7.15)), mr.size.x * 0.032, Color(0.20, 0.50, 0.72, 0.85))
+		draw_circle(_grid_to_px(mr, Vector2(5.56, 3.88)), mr.size.x * 0.026, Color(0.24, 0.56, 0.78, 0.92))
+		draw_circle(_grid_to_px(mr, Vector2(1.22, 7.22)), mr.size.x * 0.032, Color(0.20, 0.50, 0.72, 0.85))
 
 		for road_var in WorldMapData.get_dirt_roads():
 			var road: PackedVector2Array = road_var
@@ -277,12 +280,17 @@ class _BlueprintCanvas extends Control:
 
 		for lnk_var in WorldMapData.get_underground_links():
 			var lnk: Dictionary = lnk_var
-			var z_a: Dictionary = WorldMapData.get_zone(str(lnk["from"]))
-			var z_b: Dictionary = WorldMapData.get_zone(str(lnk["to"]))
-			if not z_a.is_empty() and not z_b.is_empty():
-				var ga: Vector2 = z_a["grid"]
-				var gb: Vector2 = z_b["grid"]
-				_draw_dashed(_grid_to_px(mr, ga), _grid_to_px(mr, gb), Color(0.98, 0.96, 0.90, 0.90), 2.2)
+			var wpts: PackedVector2Array = lnk.get("waypoints", PackedVector2Array())
+			if wpts.size() >= 2:
+				for wi in range(wpts.size() - 1):
+					_draw_dashed(_grid_to_px(mr, wpts[wi]), _grid_to_px(mr, wpts[wi + 1]), Color(0.98, 0.96, 0.90, 0.90), 2.2)
+			else:
+				var z_a: Dictionary = WorldMapData.get_zone(str(lnk["from"]))
+				var z_b: Dictionary = WorldMapData.get_zone(str(lnk["to"]))
+				if not z_a.is_empty() and not z_b.is_empty():
+					var ga: Vector2 = z_a["grid"]
+					var gb: Vector2 = z_b["grid"]
+					_draw_dashed(_grid_to_px(mr, ga), _grid_to_px(mr, gb), Color(0.98, 0.96, 0.90, 0.90), 2.2)
 
 		for lm_var in WorldMapData.get_landmarks():
 			var lm: Dictionary = lm_var

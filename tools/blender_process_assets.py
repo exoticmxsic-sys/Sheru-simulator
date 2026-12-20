@@ -622,7 +622,7 @@ def process_custom_user_assets() -> None:
         ("industrial_steel_gate", "map_environment", "industrial_steel_gate", 7000, 6.4, "x", (0, 0, 0), True, "rust_metal", 0.85, None, 0.0),
         ("rail_handcar", "props_tools", "rail_handcar", 5500, 2.6, "max_xy", (0, 0, 0), True, "rust_metal", 0.75, None, 0.0),
         ("shadow_crawler", "characters_creatures", "shadow_crawler", 11000, 1.9, "max_xy", (0, 0, 0), False, "cavern_rock", 0.0, None, 0.0),
-        ("stone_arch_gate", "map_environment", "stone_arch_gate", 14000, 11.5, "h", (0, 0, 0), True, "cavern_rock", 0.08, (0.72, 0.70, 0.66), 0.0),
+        ("stone_arch_gate", "map_environment", "stone_arch_gate", 14000, 11.5, "h", (0, 0, 0), True, "sandstone_ruins", 0.08, (0.76, 0.72, 0.64), 0.0),
         ("rescue_jeep", "map_environment", "rescue_jeep", 12000, 4.7, "max_xy", (0, 0, 0), True, "rust_metal", 0.42, (0.34, 0.39, 0.28), 0.0),
         ("flare_gun_set", "props_tools", "flare_gun_set", 3000, 0.42, "max_xy", (0, 0, 0), False, "rust_metal", 0.35, (0.86, 0.26, 0.14), 0.0),
         ("tunnel_excavator", "map_environment", "tunnel_excavator", 13000, 9.8, "max_xy", (0, 0, 0), True, "rust_metal", 0.65, (0.78, 0.56, 0.18), 0.0),
@@ -779,6 +779,36 @@ def process_custom_user_assets() -> None:
             export_glb_selection([arm], CUSTOM_DIR / "characters_creatures" / "kabir.glb")
             print("[Blender] REAL Kabir hero auto-rigged cleanly!")
 
+    # Optional pre-rigged + animated user character drop-in slot (`assets_raw/characters_creatures/*.{glb,gltf,fbx}`)
+    char_drop_dir = ROOT / "assets_raw" / "characters_creatures"
+    if char_drop_dir.exists():
+        cands = sorted(
+            [p for p in char_drop_dir.iterdir() if p.is_file() and p.suffix.lower() in (".glb", ".gltf", ".fbx")],
+            key=lambda p: p.name.lower(),
+        )
+        if cands:
+            src = cands[0]
+            reset_scene()
+            if src.suffix.lower() == ".fbx":
+                bpy.ops.import_scene.fbx(filepath=str(src))
+            else:
+                bpy.ops.import_scene.gltf(filepath=str(src))
+            roots = [o for o in bpy.context.scene.objects if o.parent is None]
+            if roots:
+                bpy.ops.object.select_all(action="DESELECT")
+                for o in bpy.context.scene.objects:
+                    o.select_set(True)
+                bpy.ops.export_scene.gltf(
+                    filepath=str(CUSTOM_DIR / "characters_creatures" / "kabir_rigged.glb"),
+                    export_format="GLB",
+                    use_selection=True,
+                    export_apply=False,
+                    export_animations=True,
+                    export_skins=True,
+                    export_materials="EXPORT",
+                )
+                print(f"[Blender] Exported pre-rigged animated character drop-in: {src.name} -> kabir_rigged.glb")
+
 
 def build_missing_checklist_placeholders() -> None:
     """Build crisp procedural wooden/PBR stand-in props for all 9 missing checklist sections."""
@@ -821,7 +851,7 @@ def build_missing_checklist_placeholders() -> None:
     bulb.data.materials.append(m_sp)
     export_glb_selection([_add_cyl("SporeStem", (0, 0, 0.32), 0.14, 0.65, m_st, verts=8), bulb], PH_DIR / "spore_pod.glb")
 
-    # Z2: Subway Turnstile, Bench, Station Sign, Vending Machine
+    # Z2: Subway Turnstile, Bench, Subway Tile Arch
     reset_scene()
     m_st = ensure_pbr_material("SubwaySteel", "rust_metal", metallic=0.80, tint=(0.55, 0.58, 0.60))
     ts = []
@@ -840,7 +870,19 @@ def build_missing_checklist_placeholders() -> None:
         _add_box("LegR", (0.95, 0, 0.23), (0.12, 0.48, 0.46), m_m),
     ], PH_DIR / "subway_bench.glb")
 
-    # Z5: Bio-Lab Specimen Pod, Lab Desk, Server Rack
+    reset_scene()
+    m_tile = ensure_pbr_material("SubwayTiles", "subway_tiles", metallic=0.05, uv_scale=2.2)
+    m_trim = ensure_pbr_material("SubwayTrim", "rust_metal", metallic=0.75)
+    sa = [
+        _add_box("WallL-col", (-2.6, 0, 1.8), (0.45, 5.2, 3.6), m_tile),
+        _add_box("WallR-col", (2.6, 0, 1.8), (0.45, 5.2, 3.6), m_tile),
+        _add_box("Header-col", (0, 0, 3.45), (5.6, 5.2, 0.45), m_tile),
+        _add_box("TrimBeamL", (-2.35, -2.55, 1.8), (0.20, 0.20, 3.6), m_trim),
+        _add_box("TrimBeamR", (2.35, -2.55, 1.8), (0.20, 0.20, 3.6), m_trim),
+    ]
+    export_glb_selection(sa, PH_DIR / "subway_tile_arch.glb")
+
+    # Z5: Bio-Lab Specimen Pod, Server Rack
     reset_scene()
     m_m = ensure_pbr_material("PodMetal", "concrete_tunnel", metallic=0.65, tint=(0.35, 0.40, 0.44))
     m_g = solid_pbr_mat("BioGlass", (0.18, 0.88, 0.96, 1.0), metallic=0.1, roughness=0.12, emission=(0.15, 0.86, 0.98, 1.0), em_str=2.6)
@@ -851,26 +893,39 @@ def build_missing_checklist_placeholders() -> None:
     ], PH_DIR / "bio_specimen_pod.glb")
 
     reset_scene()
-    m_r = ensure_pbr_mat = ensure_pbr_material("RackDark", "rust_metal", metallic=0.75, tint=(0.24, 0.28, 0.30))
+    m_r = ensure_pbr_material("RackDark", "rust_metal", metallic=0.75, tint=(0.24, 0.28, 0.30))
     m_led = solid_pbr_mat("RackLED", (0.2, 1.0, 0.45, 1.0), emission=(0.2, 1.0, 0.45, 1.0), em_str=3.5)
     export_glb_selection([
         _add_box("ServerBody-col", (0, 0, 1.15), (0.95, 0.85, 2.3), m_r),
         _add_box("LedStrip", (0, -0.44, 1.7), (0.65, 0.04, 0.08), m_led),
     ], PH_DIR / "server_rack.glb")
 
-    # Z7: Chemical Vat, Sewer Grate
+    # Z7: Chemical Vat (using toxic_sludge PBR base + glowing green gauges) & Toxic Sludge Pool
     reset_scene()
     m_s = ensure_pbr_material("VatSteel", "rust_metal", metallic=0.78, tint=(0.45, 0.48, 0.45))
     m_tx = solid_pbr_mat("ToxicFluid", (0.30, 0.94, 0.22, 1.0), roughness=0.2, emission=(0.28, 0.98, 0.18, 1.0), em_str=2.8)
+    m_pl = ensure_pbr_material("VatPlinth", "toxic_sludge", metallic=0.05, uv_scale=1.6)
     export_glb_selection([
-        _add_cyl("TankShell-col", (0, 0, 3.0), 1.9, 6.0, m_s, verts=16),
-        _add_cyl("LevelTube", (1.98, 0, 2.8), 0.28, 4.2, m_tx, verts=10),
-        _add_cyl("TankTop", (0, 0, 6.1), 1.96, 0.25, m_s, verts=16),
+        _add_box("VatPad-col", (0, 0, 0.15), (4.6, 4.6, 0.30), m_pl),
+        _add_cyl("TankShell-col", (0, 0, 3.15), 1.9, 6.0, m_s, verts=16),
+        _add_cyl("LevelTube", (1.98, 0, 2.95), 0.28, 4.2, m_tx, verts=10),
+        _add_cyl("TankTop", (0, 0, 6.25), 1.96, 0.25, m_s, verts=16),
     ], PH_DIR / "chemical_vat.glb")
 
-    # Z4: Fluted Pillar, Sarcophagus, Fire Brazier, Obelisk
     reset_scene()
-    m_sa = ensure_pbr_material("TempleStone", "concrete_tunnel", metallic=0.0, tint=(0.76, 0.68, 0.52))
+    m_sludge = ensure_pbr_material("SludgeBasin", "toxic_sludge", metallic=0.04, rough_bias=0.55, uv_scale=2.5, emission_rgb=(0.18, 0.52, 0.08), emission_strength=0.45)
+    m_rim = ensure_pbr_material("SludgeCurb", "concrete_tunnel", metallic=0.0, uv_scale=2.0)
+    export_glb_selection([
+        _add_box("SludgeFloor-col", (0, 0, 0.08), (11.5, 11.5, 0.16), m_sludge),
+        _add_box("CurbN-col", (0, -5.8, 0.32), (12.2, 0.5, 0.64), m_rim),
+        _add_box("CurbS-col", (0, 5.8, 0.32), (12.2, 0.5, 0.64), m_rim),
+        _add_box("CurbW-col", (-5.8, 0, 0.32), (0.5, 11.2, 0.64), m_rim),
+        _add_box("CurbE-col", (5.8, 0, 0.32), (0.5, 11.2, 0.64), m_rim),
+    ], PH_DIR / "toxic_sludge_pool.glb")
+
+    # Z4: Fluted Pillar, Sarcophagus, Fire Brazier, Obelisk (AI sandstone_ruins PBR!)
+    reset_scene()
+    m_sa = ensure_pbr_material("TempleStone", "sandstone_ruins", metallic=0.0, uv_scale=1.6)
     export_glb_selection([
         _add_box("Plinth-col", (0, 0, 0.25), (1.5, 1.5, 0.5), m_sa),
         _add_cyl("Column-col", (0, 0, 2.8), 0.55, 4.8, m_sa, verts=12),
@@ -878,7 +933,7 @@ def build_missing_checklist_placeholders() -> None:
     ], PH_DIR / "fluted_pillar.glb")
 
     reset_scene()
-    m_sa = ensure_pbr_material("CoffinStone", "cavern_rock", metallic=0.0, tint=(0.74, 0.67, 0.54))
+    m_sa = ensure_pbr_material("CoffinStone", "sandstone_ruins", metallic=0.0, uv_scale=1.4, tint=(0.88, 0.84, 0.78))
     export_glb_selection([
         _add_box("SarcBase-col", (0, 0, 0.48), (1.25, 2.45, 0.96), m_sa),
         _add_box("SarcLid-col", (0.14, 0.1, 1.05), (1.32, 2.52, 0.24), m_sa, rot=(0, 0, 0.08)),
@@ -894,13 +949,13 @@ def build_missing_checklist_placeholders() -> None:
     ], PH_DIR / "fire_brazier.glb")
 
     reset_scene()
-    m_sa = ensure_pbr_material("ObeliskStone", "cavern_rock", metallic=0.0, tint=(0.68, 0.62, 0.52))
+    m_sa = ensure_pbr_material("ObeliskStone", "sandstone_ruins", metallic=0.0, uv_scale=1.8, tint=(0.85, 0.80, 0.72))
     export_glb_selection([
         _add_box("Base-col", (0, 0, 0.35), (1.7, 1.7, 0.7), m_sa),
         _add_cone("Shaft-col", (0, 0, 3.0), 0.72, 0.34, 4.6, m_sa, verts=4),
     ], PH_DIR / "stone_obelisk.glb")
 
-    # Logging Village: Sawmill Table, Log Pile, Chopping Block, Tool Shed
+    # Logging Village: Sawmill Table, Log Pile, Chopping Block, Tool Shed (AI shingle_roof PBR!)
     reset_scene()
     m_w = ensure_pbr_material("SawWood", "wood_plank", metallic=0.0)
     m_b = ensure_pbr_material("SawBlade", "rust_metal", metallic=0.88)
@@ -931,13 +986,13 @@ def build_missing_checklist_placeholders() -> None:
 
     reset_scene()
     m_w = ensure_pbr_material("ShedWood", "wood_plank", metallic=0.0)
-    m_t = ensure_pbr_material("ShedTin", "rust_metal", metallic=0.65)
+    m_roof = ensure_pbr_material("ShedShingles", "shingle_roof", metallic=0.05, uv_scale=2.0)
     export_glb_selection([
         _add_box("ShedBody-col", (0, 0, 1.35), (2.6, 2.4, 2.7), m_w),
-        _add_box("ShedRoof-col", (0, 0, 2.85), (3.1, 2.9, 0.16), m_t, rot=(0.14, 0, 0)),
+        _add_box("ShedRoof-col", (0, 0, 2.88), (3.1, 2.9, 0.18), m_roof, rot=(0.16, 0, 0)),
     ], PH_DIR / "tool_shed.glb")
 
-    # Swamp / Outpost: Wooden Lake Dock, Swamp Boardwalk, Water Well
+    # Swamp / Outpost: Wooden Lake Dock, Swamp Boardwalk, Water Well, Wooden Rowboat
     reset_scene()
     m_w = ensure_pbr_material("DockWood", "wood_plank", metallic=0.0, uv_scale=2.0)
     dk = [_add_box("DockDeck-col", (0, 0, 0.95), (3.4, 12.0, 0.18), m_w)]
@@ -956,17 +1011,62 @@ def build_missing_checklist_placeholders() -> None:
     export_glb_selection(bw, PH_DIR / "swamp_boardwalk.glb")
 
     reset_scene()
-    m_st = ensure_pbr_material("WellStone", "cavern_rock", metallic=0.0)
+    m_st = ensure_pbr_material("WellStone", "sandstone_ruins", metallic=0.0)
     m_w = ensure_pbr_material("WellWood", "wood_plank", metallic=0.0)
+    m_rf = ensure_pbr_material("WellRoof", "shingle_roof", metallic=0.0, uv_scale=1.6)
     export_glb_selection([
         _add_cyl("WellWall-col", (0, 0, 0.55), 0.95, 1.1, m_st, verts=12),
         _add_box("PostL", (-0.82, 0, 1.55), (0.14, 0.14, 1.6), m_w),
         _add_box("PostR", (0.82, 0, 1.55), (0.14, 0.14, 1.6), m_w),
-        _add_box("RoofL", (0, -0.45, 2.45), (2.2, 1.15, 0.12), m_w, rot=(0.45, 0, 0)),
-        _add_box("RoofR", (0, 0.45, 2.45), (2.2, 1.15, 0.12), m_w, rot=(-0.45, 0, 0)),
+        _add_box("RoofL", (0, -0.45, 2.45), (2.2, 1.15, 0.12), m_rf, rot=(0.45, 0, 0)),
+        _add_box("RoofR", (0, 0.45, 2.45), (2.2, 1.15, 0.12), m_rf, rot=(-0.45, 0, 0)),
     ], PH_DIR / "water_well.glb")
 
-    # Z10: Windsock Pole, Floodlight Tower, Sandbag Wall
+    reset_scene()
+    m_bw = ensure_pbr_material("BoatWood", "wood_plank", metallic=0.0, tint=(0.68, 0.54, 0.40))
+    m_bm = ensure_pbr_material("BoatOar", "wood_plank", metallic=0.0, tint=(0.82, 0.72, 0.56))
+    export_glb_selection([
+        _add_box("HullKeel-col", (0, 0, 0.14), (1.35, 3.2, 0.16), m_bw),
+        _add_box("SideL-col", (-0.72, 0, 0.42), (0.12, 3.3, 0.55), m_bw, rot=(0, -0.22, 0)),
+        _add_box("SideR-col", (0.72, 0, 0.42), (0.12, 3.3, 0.55), m_bw, rot=(0, 0.22, 0)),
+        _add_box("BowCap", (0, 1.72, 0.42), (0.65, 0.55, 0.48), m_bw, rot=(0.2, 0, math.pi * 0.25)),
+        _add_box("SternTransom", (0, -1.62, 0.42), (1.28, 0.14, 0.52), m_bw),
+        _add_box("Bench1", (0, -0.45, 0.46), (1.32, 0.34, 0.08), m_bm),
+        _add_box("Bench2", (0, 0.55, 0.46), (1.18, 0.34, 0.08), m_bm),
+        _add_cyl("OarL", (-0.52, 0.10, 0.62), 0.035, 2.2, m_bm, rot=(math.pi * 0.45, 0.12, 0), verts=8),
+    ], PH_DIR / "wooden_rowboat.glb")
+
+    # Z6 Quarry: Headframe Shaft Tower & Tunnel Boring Machine (TBM)
+    reset_scene()
+    m_st = ensure_pbr_material("HeadframeSteel", "rust_metal", metallic=0.82, tint=(0.62, 0.50, 0.42))
+    m_wk = ensure_pbr_material("HeadframeDeck", "wood_plank", metallic=0.0)
+    hf = [
+        _add_box("BaseFrame-col", (0, 0, 0.25), (6.8, 6.8, 0.5), m_st),
+        _add_box("LegNW-col", (-2.2, -2.2, 7.6), (0.42, 0.42, 15.6), m_st, rot=(-0.10, 0.10, 0)),
+        _add_box("LegNE-col", (2.2, -2.2, 7.6), (0.42, 0.42, 15.6), m_st, rot=(-0.10, -0.10, 0)),
+        _add_box("LegSW-col", (-2.2, 2.2, 7.6), (0.42, 0.42, 15.6), m_st, rot=(0.10, 0.10, 0)),
+        _add_box("LegSE-col", (2.2, 2.2, 7.6), (0.42, 0.42, 15.6), m_st, rot=(0.10, -0.10, 0)),
+        _add_box("CageDeck", (0, 0, 6.2), (4.2, 4.2, 0.24), m_wk),
+        _add_box("TopCrown-col", (0, 0, 15.2), (3.8, 3.8, 0.48), m_st),
+        _add_cyl("PulleyWheel", (0, 0, 16.5), 1.45, 0.35, m_st, rot=(0, math.pi * 0.5, 0), verts=16),
+    ]
+    export_glb_selection(hf, PH_DIR / "quarry_headframe.glb")
+
+    reset_scene()
+    m_y = ensure_pbr_material("TBMShell", "rust_metal", metallic=0.72, tint=(0.86, 0.58, 0.16))
+    m_h = ensure_pbr_material("TBMHead", "rust_metal", metallic=0.88, tint=(0.45, 0.46, 0.48))
+    m_l = solid_pbr_mat("TBMLight", (1.0, 0.65, 0.15, 1.0), emission=(1.0, 0.60, 0.12, 1.0), em_str=4.0)
+    tbm = [
+        _add_box("TrackL-col", (-1.15, 0, 0.48), (0.72, 4.6, 0.92), m_h),
+        _add_box("TrackR-col", (1.15, 0, 0.48), (0.72, 4.6, 0.92), m_h),
+        _add_cyl("DrillDrum-col", (0, 0.2, 1.85), 1.42, 4.2, m_y, rot=(math.pi * 0.5, 0, 0), verts=16),
+        _add_cone("CutterHead-col", (0, -2.55, 1.85), 1.55, 0.22, 1.85, m_h, rot=(math.pi * 0.5, 0, 0), verts=12),
+        _add_box("OperatorCab-col", (-0.85, 1.65, 2.95), (1.1, 1.4, 1.15), m_y),
+        _add_cyl("Beacon", (-0.85, 1.65, 3.68), 0.18, 0.28, m_l, verts=8),
+    ]
+    export_glb_selection(tbm, PH_DIR / "tunnel_drill_tbm.glb")
+
+    # Z10: Windsock Pole, Floodlight Tower, Sandbag Wall, Barracks Shed, Chainlink Fence
     reset_scene()
     m_p = ensure_pbr_material("PoleMetal", "rust_metal", metallic=0.8)
     m_or = solid_pbr_mat("SockOrange", (0.96, 0.36, 0.08, 1.0), roughness=0.7)
@@ -991,6 +1091,29 @@ def build_missing_checklist_placeholders() -> None:
         for i in range(4):
             sbs.append(_add_box(f"Bag_{row}_{i}-col", (-1.5 + i * 1.0 + (row % 2) * 0.22, 0, 0.22 + row * 0.38), (0.92, 0.52, 0.36), m_sb))
     export_glb_selection(sbs, PH_DIR / "sandbag_wall.glb")
+
+    reset_scene()
+    m_wall = ensure_pbr_material("BarracksWall", "concrete_tunnel", metallic=0.08, tint=(0.56, 0.58, 0.52))
+    m_roof = ensure_pbr_material("BarracksRoof", "shingle_roof", metallic=0.05, uv_scale=2.4)
+    m_door = ensure_pbr_material("BarracksDoor", "rust_metal", metallic=0.72)
+    export_glb_selection([
+        _add_box("BarracksBody-col", (0, 0, 1.55), (6.2, 4.2, 3.1), m_wall),
+        _add_box("BarracksRoofL-col", (0, -1.15, 3.45), (6.6, 2.5, 0.22), m_roof, rot=(0.28, 0, 0)),
+        _add_box("BarracksRoofR-col", (0, 1.15, 3.45), (6.6, 2.5, 0.22), m_roof, rot=(-0.28, 0, 0)),
+        _add_box("DoorFrame", (0, -2.14, 1.15), (1.35, 0.14, 2.2), m_door),
+    ], PH_DIR / "z10_barracks_shed.glb")
+
+    reset_scene()
+    m_f = ensure_pbr_material("FenceSteel", "rust_metal", metallic=0.85, tint=(0.66, 0.68, 0.70))
+    m_mesh = solid_pbr_mat("FenceScreen", (0.48, 0.52, 0.54, 1.0), metallic=0.65, roughness=0.45)
+    fc = [
+        _add_cyl("PostL-col", (-2.0, 0, 1.25), 0.08, 2.5, m_f, verts=8),
+        _add_cyl("PostR-col", (2.0, 0, 1.25), 0.08, 2.5, m_f, verts=8),
+        _add_box("RailTop-col", (0, 0, 2.35), (4.0, 0.08, 0.08), m_f),
+        _add_box("RailMid-col", (0, 0, 1.25), (4.0, 0.06, 0.06), m_f),
+        _add_box("FencePanel-col", (0, 0, 1.25), (3.88, 0.03, 2.15), m_mesh),
+    ]
+    export_glb_selection(fc, PH_DIR / "chainlink_fence.glb")
 
 
 TREE_TARGET_HEIGHTS = {
