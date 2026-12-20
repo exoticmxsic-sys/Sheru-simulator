@@ -185,7 +185,7 @@ func _build_player_rig() -> void:
 	main_cam = Camera3D.new()
 	main_cam.fov = 72.0
 	main_cam.near = 0.08
-	main_cam.far = 4500.0
+	main_cam.far = 6500.0
 	main_cam.current = true
 	head_pivot.add_child(main_cam)
 
@@ -371,6 +371,9 @@ func _apply_look(rel: Vector2) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if GameManager.map_open:
+		GameManager.look_delta = Vector2.ZERO
+		return
 	# Consume mobile touch drag look deltas
 	if GameManager.look_delta.length_squared() > 0.0:
 		_apply_look(GameManager.look_delta * 1.35)

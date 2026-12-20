@@ -1,11 +1,15 @@
 extends CanvasLayer
 
+const WorldMapData := preload("res://scripts/world_map_data.gd")
+const TacticalMapScript := preload("res://scripts/tactical_map_overlay.gd")
+
 var player: Node = null
 
 var _hp_bar: ProgressBar
 var _stamina_bar: ProgressBar
 var _batt_bar: ProgressBar
 var _zone_lbl: Label
+var _meta_lbl: Label
 var _msg_lbl: Label
 var _msg_timer: float = 0.0
 
@@ -18,11 +22,13 @@ var _joy_radius: float = 70.0
 var _look_touch_id: int = -1
 
 var _minimap_panel: Control
+var _map_overlay: Control
 var _cam_btn: Button
 var _light_btn: Button
 var _sprint_btn: Button
 var _biome_btn: Button
 var _weather_btn: Button
+var _portal_btn: Button
 
 var _compass_label: Label
 var _wind_arrow_ui: TextureRect
@@ -40,6 +46,9 @@ var _last_hp: float = 100.0
 func _ready() -> void:
 	_setup_audio()
 	_build_hud()
+	_map_overlay = Control.new()
+	_map_overlay.set_script(TacticalMapScript)
+	add_child(_map_overlay)
 	GameManager.connect("stats_changed", _refresh_bars)
 	GameManager.connect("status_message", _show_toast)
 	GameManager.connect("zone_changed", _on_zone_changed)
@@ -47,6 +56,7 @@ func _ready() -> void:
 	GameManager.connect("weather_changed", _on_weather_changed)
 	GameManager.connect("ui_sfx", _on_ui_sfx)
 	GameManager.connect("footstep_triggered", _on_footstep)
+	GameManager.connect("map_toggled", _on_map_toggled)
 	_refresh_bars()
 
 
@@ -127,21 +137,26 @@ func _build_hud() -> void:
 	status_panel.add_child(vbox)
 
 	_zone_lbl = Label.new()
-	_zone_lbl.text = "ZONE: Open World Valley"
-	_zone_lbl.add_theme_font_size_override("font_size", 14)
+	_zone_lbl.text = "Z1: Collapsed Start Tunnel"
+	_zone_lbl.add_theme_font_size_override("font_size", 13)
 	_zone_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.36))
 	vbox.add_child(_zone_lbl)
+
+	_meta_lbl = Label.new()
+	_meta_lbl.text = "GRID: E10  |  FUSES: 0/3  |  SURFACE"
+	_meta_lbl.add_theme_font_size_override("font_size", 11)
+	_meta_lbl.add_theme_color_override("font_color", Color(0.72, 0.94, 0.84))
+	vbox.add_child(_meta_lbl)
 
 	_hp_bar = _make_bar(vbox, "HP", Color(0.86, 0.22, 0.22))
 	_stamina_bar = _make_bar(vbox, "STA", Color(0.24, 0.82, 0.45))
 	_batt_bar = _make_bar(vbox, "BAT", Color(0.26, 0.76, 0.96))
 
-	# Top-Center Compass & Biome/Weather Control Strip
 	var top_bar := VBoxContainer.new()
 	top_bar.anchor_left = 0.5
 	top_bar.anchor_right = 0.5
-	top_bar.offset_left = -220
-	top_bar.offset_right = 220
+	top_bar.offset_left = -280
+	top_bar.offset_right = 280
 	top_bar.offset_top = 12
 	top_bar.add_theme_constant_override("separation", 6)
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -172,7 +187,7 @@ func _build_hud() -> void:
 
 	var pill_row := HBoxContainer.new()
 	pill_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	pill_row.add_theme_constant_override("separation", 8)
+	pill_row.add_theme_constant_override("separation", 6)
 	top_bar.add_child(pill_row)
 
 	_biome_btn = _make_pill_btn(pill_row, "BIOME: Forest", func():
@@ -181,29 +196,30 @@ func _build_hud() -> void:
 	_weather_btn = _make_pill_btn(pill_row, "MOSAM: Clear", func():
 		GameManager.cycle_weather()
 	)
-	_make_pill_btn(pill_row, "GO TUNNEL", func():
+	_make_pill_btn(pill_row, "MAP [M]", func():
+		GameManager.toggle_map()
+	)
+	_portal_btn = _make_pill_btn(pill_row, "GO Z2 HUB", func():
 		GameManager.teleport_to_tunnel_portal()
 	)
 
-	# Toast Notification below Top Bar
 	_msg_lbl = Label.new()
 	_msg_lbl.anchor_left = 0.5
 	_msg_lbl.anchor_right = 0.5
-	_msg_lbl.offset_left = -280
-	_msg_lbl.offset_right = 280
+	_msg_lbl.offset_left = -320
+	_msg_lbl.offset_right = 320
 	_msg_lbl.offset_top = 88
 	_msg_lbl.offset_bottom = 122
 	_msg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_msg_lbl.add_theme_font_size_override("font_size", 16)
+	_msg_lbl.add_theme_font_size_override("font_size", 15)
 	_msg_lbl.add_theme_color_override("font_color", Color(1.0, 0.95, 0.75))
 	_msg_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
 	_msg_lbl.add_theme_constant_override("outline_size", 4)
-	_msg_lbl.text = "Explore Open World & Mountain Tunnel Maze — Switch CAM TPS/FPS anytime!"
-	_msg_timer = 5.0
+	_msg_lbl.text = "2km x 2km Blueprint Ready! Open MAP to see Zones Z1-Z10 & Collect 3 Fuses!"
+	_msg_timer = 5.5
 	_msg_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_msg_lbl)
 
-	# Crosshair Center Dot
 	var cross := ColorRect.new()
 	cross.color = Color(1.0, 1.0, 1.0, 0.65)
 	cross.size = Vector2(4, 4)
@@ -216,7 +232,6 @@ func _build_hud() -> void:
 	cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(cross)
 
-	# Top-Right Minimap + Wind Dial
 	var mm_wrap := PanelContainer.new()
 	mm_wrap.anchor_left = 1.0
 	mm_wrap.anchor_right = 1.0
@@ -228,9 +243,15 @@ func _build_hud() -> void:
 	add_child(mm_wrap)
 
 	_minimap_panel = _MinimapDraw.new()
-	_minimap_panel.custom_minimum_size = Vector2(110, 110)
+	_minimap_panel.custom_minimum_size = Vector2(114, 114)
 	_minimap_panel.target_xz = _tunnel_target_xz
 	mm_wrap.add_child(_minimap_panel)
+
+	var mm_tap := Button.new()
+	mm_tap.flat = true
+	mm_tap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	mm_tap.pressed.connect(func(): GameManager.toggle_map())
+	mm_wrap.add_child(mm_tap)
 
 	var wind_bg_tex := _load_tex("res://assets/03_skybox_weather/weather_vfx/wind_compass.png")
 	var wind_arr_tex := _load_tex("res://assets/03_skybox_weather/weather_vfx/wind_arrow.png")
@@ -435,8 +456,13 @@ func _make_icon_btn(parent: Control, title: String, icon_file: String, bg_file: 
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_M:
+		GameManager.toggle_map()
+		return
+	if GameManager.map_open:
+		return
 	if event is InputEventScreenTouch:
-		var vp_w := get_viewport().get_visible_rect().size.x
+		var vp_w: float = get_viewport().get_visible_rect().size.x
 		if event.pressed:
 			if event.position.x < vp_w * 0.42 and _joy_touch_id == -1:
 				_joy_touch_id = event.index
@@ -476,19 +502,24 @@ func _process(delta: float) -> void:
 		var deg: int = int(fposmod(-rad_to_deg(GameManager.player_yaw), 360.0))
 		var dirs := PackedStringArray(["N", "NE", "E", "SE", "S", "SW", "W", "NW"])
 		var card: String = dirs[int(round(deg / 45.0)) % 8]
-		_compass_label.text = "%s   %03d°" % [card, deg]
+		var wp_xz: Vector2 = GameManager.active_waypoint_xz
+		var p_xz := Vector2(GameManager.player_world_pos.x, GameManager.player_world_pos.z)
+		var dist_m: int = int(round(p_xz.distance_to(wp_xz)))
+		_compass_label.text = "%s %03d°  |  %s  %dm" % [card, deg, GameManager.current_grid_cell, dist_m]
 
 	if _wind_arrow_ui:
 		_wind_arrow_ui.rotation = GameManager.wind_angle - GameManager.player_yaw
 
 	if _blood_overlay and _blood_alpha > 0.0:
-		_blood_alpha = max(0.0, _blood_alpha - delta * 0.85)
+		_blood_alpha = maxf(0.0, _blood_alpha - delta * 0.85)
 		_blood_overlay.modulate.a = _blood_alpha
 
 	if _minimap_panel:
 		_minimap_panel.p_pos = Vector2(GameManager.player_world_pos.x, GameManager.player_world_pos.z)
 		_minimap_panel.p_yaw = GameManager.player_yaw
-		_minimap_panel.target_xz = _tunnel_target_xz
+		_minimap_panel.target_xz = GameManager.active_waypoint_xz
+		_minimap_panel.inside_ug = GameManager.inside_tunnel
+		_minimap_panel.ug_zone_id = GameManager.current_zone_id
 		_minimap_panel.queue_redraw()
 
 
@@ -502,11 +533,25 @@ func _refresh_bars() -> void:
 		_stamina_bar.value = GameManager.stamina
 	if _batt_bar:
 		_batt_bar.value = GameManager.battery
+	if _meta_lbl:
+		var layer_txt: String = "UNDERGROUND" if GameManager.inside_tunnel else "SURFACE"
+		_meta_lbl.text = "GRID: %s  |  FUSES: %d/%d  |  %s" % [GameManager.current_grid_cell, GameManager.fuse_collected, GameManager.fuse_required, layer_txt]
+	if _portal_btn:
+		_portal_btn.text = "EXIT SURFACE" if GameManager.inside_tunnel else "GO Z2 HUB"
+
+
+func _on_map_toggled(is_open: bool) -> void:
+	if _map_overlay:
+		_map_overlay.visible = is_open
+	if is_open:
+		_joy_touch_id = -1
+		_look_touch_id = -1
+		_joy_knob.position = _joy_knob_home
 
 
 func _on_zone_changed(zname: String) -> void:
 	if _zone_lbl:
-		_zone_lbl.text = "ZONE: " + zname
+		_zone_lbl.text = zname
 
 
 func _on_biome_changed(idx: int) -> void:
@@ -535,24 +580,51 @@ func _on_footstep(sprinting: bool) -> void:
 func _show_toast(msg: String) -> void:
 	if _msg_lbl:
 		_msg_lbl.text = msg
-		_msg_timer = 3.2
+		_msg_timer = 3.5
 
 
 class _MinimapDraw extends Control:
 	var p_pos: Vector2 = Vector2.ZERO
 	var p_yaw: float = 0.0
 	var target_xz: Vector2 = Vector2.ZERO
+	var inside_ug: bool = false
+	var ug_zone_id: String = "Z1"
 
 	func _draw() -> void:
-		var c := size * 0.5
-		draw_circle(c, 50.0, Color(0.06, 0.09, 0.14, 0.9))
-		draw_arc(c, 50.0, 0.0, TAU, 36, Color(0.9, 0.7, 0.25, 0.8), 2.0)
-		var rel := (target_xz - p_pos).rotated(p_yaw) * 0.55
-		if rel.length() > 42.0:
-			rel = rel.normalized() * 42.0
-		draw_circle(c + rel, 5.0, Color(0.2, 0.95, 0.6))
+		var c: Vector2 = size * 0.5
+		var rad: float = 52.0
+		var world_ref: Vector2 = p_pos
+		if inside_ug:
+			world_ref = WorldMapData.get_zone_surface_xz(ug_zone_id)
+		var sc: float = 0.14
+
+		draw_circle(c, rad, Color(0.11, 0.15, 0.12, 0.92) if not inside_ug else Color(0.06, 0.08, 0.14, 0.94))
+
+		var rpts: PackedVector2Array = WorldMapData.get_river_grid_points()
+		for i in range(rpts.size() - 1):
+			var a: Vector2 = ((rpts[i] * WorldMapData.CELL_SIZE) - world_ref).rotated(p_yaw) * sc
+			var b: Vector2 = ((rpts[i + 1] * WorldMapData.CELL_SIZE) - world_ref).rotated(p_yaw) * sc
+			if a.length() < rad * 1.4 or b.length() < rad * 1.4:
+				draw_line(c + a.limit_length(rad - 2.0), c + b.limit_length(rad - 2.0), Color(0.26, 0.62, 0.88, 0.72), 2.5)
+
+		for z_var in WorldMapData.get_zones():
+			var z: Dictionary = z_var
+			var zg: Vector2 = z["grid"]
+			var zxz: Vector2 = WorldMapData.grid_to_xz(zg.x, zg.y)
+			var rel_z: Vector2 = (zxz - world_ref).rotated(p_yaw) * sc
+			if rel_z.length() <= rad - 5.0:
+				var zcol: Color = z["color"]
+				draw_circle(c + rel_z, 3.6, zcol)
+
+		var rel: Vector2 = (target_xz - world_ref).rotated(p_yaw) * sc
+		if rel.length() > rad - 6.0:
+			rel = rel.normalized() * (rad - 6.0)
+		draw_circle(c + rel, 4.8, Color(0.18, 0.98, 0.56))
+
+		draw_arc(c, rad, 0.0, TAU, 40, Color(0.92, 0.72, 0.28, 0.88), 2.0)
 		draw_colored_polygon(PackedVector2Array([
-			c + Vector2(0, -9),
-			c + Vector2(6, 7),
-			c + Vector2(-6, 7),
+			c + Vector2(0, -8),
+			c + Vector2(5.5, 6),
+			c + Vector2(-5.5, 6),
 		]), Color(1.0, 0.88, 0.35))
+		draw_string(ThemeDB.fallback_font, Vector2(c.x - 12.0, size.y - 4.0), "MAP", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.98, 0.86, 0.45))
