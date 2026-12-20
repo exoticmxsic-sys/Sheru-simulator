@@ -156,8 +156,8 @@ func apply_state(biome_idx: int, weather_idx: int) -> void:
 
 	var audio_path := "res://assets/03_skybox_weather/weather_audio/" + amb_audio
 	if ResourceLoader.exists(audio_path):
-		var st := load(audio_path)
-		if _ambient_player.stream != st:
+		var st: AudioStream = load(audio_path)
+		if st and _ambient_player.stream != st:
 			_ambient_player.stream = st
 			_ambient_player.play()
 

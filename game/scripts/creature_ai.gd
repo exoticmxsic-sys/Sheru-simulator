@@ -137,5 +137,5 @@ func _process(delta: float) -> void:
 
 	if dist < 1.35 and _attack_cd <= 0.0:
 		_attack_cd = 2.2
-		var cname := CreatureType.keys()[kind].replace("_", " ").capitalize()
+		var cname: String = str(CreatureType.keys()[kind]).replace("_", " ").capitalize()
 		GameManager.damage_player(attack_damage, cname + " Attack!")

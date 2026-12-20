@@ -457,24 +457,24 @@ func _animate_character(horiz_speed: float, delta: float) -> void:
 	if horiz_speed > 0.25 and is_on_floor():
 		_walk_phase += delta * (4.2 + horiz_speed * 1.45)
 	else:
-		_walk_phase = lerp(_walk_phase, 0.0, min(1.0, delta * 8.0))
+		_walk_phase = lerp(_walk_phase, 0.0, minf(1.0, delta * 8.0))
 
-	var sw := sin(_walk_phase) * min(1.0, horiz_speed / 4.0)
+	var sw: float = sin(_walk_phase) * minf(1.0, horiz_speed / 4.0)
 	if cam_mode == CameraMode.FIRST_PERSON:
-		fps_cam_target.position.y = 0.02 + abs(sin(_walk_phase)) * 0.035 * min(1.0, horiz_speed / 4.5)
+		fps_cam_target.position.y = 0.02 + absf(sin(_walk_phase)) * 0.035 * minf(1.0, horiz_speed / 4.5)
 		torch_holder.position.y = 1.24 + sin(_walk_phase * 2.0) * 0.018
 	else:
 		torch_holder.position.y = 1.24 + sin(_walk_phase * 2.0) * 0.02
 
 	if _skel and not _bones.is_empty():
-		var leg_ang := sw * 0.50
-		var arm_ang := -sw * 0.42
+		var leg_ang: float = sw * 0.50
+		var arm_ang: float = -sw * 0.42
 		_pose_bone("ThighL", Vector3.RIGHT, leg_ang)
 		_pose_bone("ThighR", Vector3.RIGHT, -leg_ang)
 		_pose_bone("LegL", Vector3.RIGHT, leg_ang)
 		_pose_bone("LegR", Vector3.RIGHT, -leg_ang)
 		_pose_bone("ArmL", Vector3.RIGHT, arm_ang)
-		var raise := -0.45 if light_mode != LightMode.OFF else 0.0
+		var raise: float = -0.45 if light_mode != LightMode.OFF else 0.0
 		_pose_bone("ArmR", Vector3.RIGHT, -arm_ang + raise)
 		_pose_bone("Spine", Vector3.RIGHT, -0.30 if is_crouching else 0.0)
 

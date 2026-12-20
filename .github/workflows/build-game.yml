@@ -142,8 +142,14 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$REL_USER" >> "$GITHUB_ENV"
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$REL_PASS" >> "$GITHUB_ENV"
 
-          # Headless import pass (imports textures, OGGs & GLBs cleanly + creates editor config)
-          godot --headless --path game --import || true
+          # Headless import pass + strict GDScript parse verification
+          godot --headless --path game --import > /tmp/godot_import.log 2>&1 || true
+          tail -n 45 /tmp/godot_import.log
+          if grep -qE "SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script" /tmp/godot_import.log; then
+            echo "::error::GDScript parse errors detected during import!"
+            grep -nE "SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script" /tmp/godot_import.log
+            exit 1
+          fi
           ls -la ~/.config/godot/
 
           # Configure Android SDK / JDK paths for Godot 4 headless exporter

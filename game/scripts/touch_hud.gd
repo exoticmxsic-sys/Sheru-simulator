@@ -83,13 +83,13 @@ func _setup_audio() -> void:
 		if ResourceLoader.exists(sfx_paths[k]):
 			_sfx_map[k] = load(sfx_paths[k])
 
-	for fn in [
+	for fn: String in [
 		"Footsteps_Concrete_Running.ogg",
 		"Footsteps_Concrete_Running_2.ogg",
 		"Footsteps_Concrete_Running_3.ogg",
 		"Footsteps_Concrete_Running_4.ogg",
 	]:
-		var p := "res://assets/04_controls_hud/audio/" + fn
+		var p: String = "res://assets/04_controls_hud/audio/" + fn
 		if ResourceLoader.exists(p):
 			_step_streams.append(load(p))
 
@@ -473,9 +473,9 @@ func _process(delta: float) -> void:
 			_msg_lbl.text = ""
 
 	if _compass_label:
-		var deg := int(fposmod(-rad_to_deg(GameManager.player_yaw), 360.0))
-		var dirs := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-		var card := dirs[int(round(deg / 45.0)) % 8]
+		var deg: int = int(fposmod(-rad_to_deg(GameManager.player_yaw), 360.0))
+		var dirs := PackedStringArray(["N", "NE", "E", "SE", "S", "SW", "W", "NW"])
+		var card: String = dirs[int(round(deg / 45.0)) % 8]
 		_compass_label.text = "%s   %03d°" % [card, deg]
 
 	if _wind_arrow_ui:

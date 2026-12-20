@@ -492,14 +492,14 @@ func _spawn_rocks_and_grass(biome_idx: int, portal_xz: Vector2, spawn_xz: Vector
 	var tries := 0
 	while placed < 1400 and tries < 2800:
 		tries += 1
-		var ang := rng.randf() * TAU
-		var d := sqrt(rng.randf()) * 95.0
-		var gx := spawn_xz.x + cos(ang) * d
-		var gz := spawn_xz.y + sin(ang) * d
-		if abs(gx - portal_xz.x) < 3.2 and gz > portal_xz.y - 56.0 and gz < portal_xz.y + 8.0:
+		var ang: float = rng.randf() * TAU
+		var d: float = sqrt(rng.randf()) * 95.0
+		var gx: float = spawn_xz.x + cos(ang) * d
+		var gz: float = spawn_xz.y + sin(ang) * d
+		if absf(gx - portal_xz.x) < 3.2 and gz > portal_xz.y - 56.0 and gz < portal_xz.y + 8.0:
 			continue
-		var gy := _sample_terrain_y(gx, gz)
-		var sc := rng.randf_range(0.75, 1.35)
+		var gy: float = _sample_terrain_y(gx, gz)
+		var sc: float = rng.randf_range(0.75, 1.35)
 		mm.set_instance_transform(placed, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc)), Vector3(gx, gy, gz)))
 		placed += 1
 	mm.instance_count = placed
@@ -513,9 +513,9 @@ func _make_crossed_grass_mesh(tex_path: String, biome_idx: int) -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var w := 0.55
 	var h := 0.78
-	for ang in [0.0, PI * 0.5]:
-		var ca := cos(ang)
-		var sa := sin(ang)
+	for ang: float in [0.0, PI * 0.5]:
+		var ca: float = cos(ang)
+		var sa: float = sin(ang)
 		var p0 := Vector3(-w * ca, 0.0, -w * sa)
 		var p1 := Vector3(w * ca, 0.0, w * sa)
 		var p2 := Vector3(w * ca, h, w * sa)
@@ -586,8 +586,8 @@ func _build_tunnel_and_maze(anchor: Vector3) -> void:
 
 	var mush_mat := ShaderMaterial.new()
 	mush_mat.shader = load("res://shaders/glow_mushroom.gdshader")
-	for mz_off in [-13.0, -21.0, -34.0, -48.0]:
-		var side_x := 2.05 if int(abs(mz_off)) % 2 == 1 else -2.05
+	for mz_off: float in [-13.0, -21.0, -34.0, -48.0]:
+		var side_x: float = 2.05 if int(absf(mz_off)) % 2 == 1 else -2.05
 		for k in range(3):
 			var cap := MeshInstance3D.new()
 			var cm := SphereMesh.new()
