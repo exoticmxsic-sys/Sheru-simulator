@@ -47,14 +47,29 @@ func _get_trigger_size() -> Vector3:
 			return Vector3(1.1, 0.8, 1.1)
 
 
+func _pbr_mat(stem: String, metallic: float, rough: float, tint: Color = Color.WHITE) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mat.metallic = metallic
+	mat.roughness = rough
+	var base: String = "res://assets_generated/textures/" + stem
+	if ResourceLoader.exists(base + "_albedo.png"):
+		mat.albedo_texture = load(base + "_albedo.png")
+	if ResourceLoader.exists(base + "_normal.png"):
+		mat.normal_enabled = true
+		mat.normal_texture = load(base + "_normal.png")
+	if ResourceLoader.exists(base + "_roughness.png"):
+		mat.roughness_texture = load(base + "_roughness.png")
+	return mat
+
+
 func _build_trap_geometry() -> void:
 	_visual = Node3D.new()
 	add_child(_visual)
 
-	var iron := StandardMaterial3D.new()
-	iron.albedo_color = Color(0.42, 0.24, 0.16)
-	iron.metallic = 0.8
-	iron.roughness = 0.55
+	var iron: StandardMaterial3D = _pbr_mat("rust_metal", 0.78, 0.56)
+	var rock_mat: StandardMaterial3D = _pbr_mat("cavern_rock", 0.0, 0.88)
+	var wood_mat: StandardMaterial3D = _pbr_mat("wood_plank", 0.0, 0.88)
 
 	match trap_kind:
 		TrapKind.BEAR_TRAP:
@@ -108,20 +123,17 @@ func _build_trap_geometry() -> void:
 			_visual.add_child(cloud)
 
 		TrapKind.FRAGILE_FLOOR:
-			var w_mat := StandardMaterial3D.new()
-			w_mat.albedo_color = Color(0.38, 0.27, 0.16)
-			w_mat.roughness = 0.88
 			for i in range(-1, 2):
 				var plank := MeshInstance3D.new()
 				var pm := BoxMesh.new()
 				pm.size = Vector3(2.1, 0.09, 0.55)
 				plank.mesh = pm
 				plank.position = Vector3(0.0, 0.05, float(i) * 0.65)
-				plank.material_override = w_mat
+				plank.material_override = wood_mat
 				_visual.add_child(plank)
 
 		TrapKind.TRIPWIRE:
-			for sx in [-1.4, 1.4]:
+			for sx: float in [-1.4, 1.4]:
 				var post := MeshInstance3D.new()
 				var pm := CylinderMesh.new()
 				pm.top_radius = 0.045
@@ -129,7 +141,7 @@ func _build_trap_geometry() -> void:
 				pm.height = 0.95
 				post.mesh = pm
 				post.position = Vector3(sx, 0.47, 0.0)
-				post.material_override = iron
+				post.material_override = wood_mat
 				_visual.add_child(post)
 			var wire := MeshInstance3D.new()
 			var wm := CylinderMesh.new()
@@ -147,7 +159,7 @@ func _build_trap_geometry() -> void:
 			rm.size = Vector3(1.2, 0.6, 1.2)
 			rock.mesh = rm
 			rock.position = Vector3(0.0, 3.2 if trap_kind == TrapKind.HANGING_ROCK else 0.15, 0.0)
-			rock.material_override = iron
+			rock.material_override = rock_mat if trap_kind == TrapKind.HANGING_ROCK else iron
 			_visual.add_child(rock)
 
 

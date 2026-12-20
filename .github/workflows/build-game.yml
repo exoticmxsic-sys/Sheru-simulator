@@ -200,7 +200,7 @@ jobs:
               assert zf.testzip() is None
               names = zf.namelist()
               print("APK entries:", len(names))
-              for pat in ["lib/", "assets/", "AndroidManifest.xml", "classes.dex", "servier_2km_terrain", "kabir.glb", "helipad_pad", "mining_locomotive", "shadow_crawler", "JoystickBG", "Atlas_ButtonRound"]:
+              for pat in ["lib/", "assets/", "AndroidManifest.xml", "classes.dex", "icon.png", "brick_tunnel_albedo", "forest_earth_albedo", "servier_2km_terrain", "kabir.glb", "helipad_pad", "mining_locomotive", "shadow_crawler", "JoystickBG", "Atlas_ButtonRound"]:
                   hits = [n for n in names if pat in n]
                   print(f"  match {pat!r}: {len(hits)} -> {hits[:3]}")
           '

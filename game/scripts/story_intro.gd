@@ -115,15 +115,32 @@ func _build_ui() -> void:
 	_accent_bar.custom_minimum_size = Vector2(0, 5)
 	vb.add_child(_accent_bar)
 
+	var head_hb := HBoxContainer.new()
+	head_hb.add_theme_constant_override("separation", 18)
+	vb.add_child(head_hb)
+
+	if ResourceLoader.exists("res://icon.png"):
+		var logo_rect := TextureRect.new()
+		logo_rect.texture = load("res://icon.png") as Texture2D
+		logo_rect.custom_minimum_size = Vector2(88, 88)
+		logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		head_hb.add_child(logo_rect)
+
+	var title_vb := VBoxContainer.new()
+	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_vb.add_theme_constant_override("separation", 4)
+	head_hb.add_child(title_vb)
+
 	_tag_lbl = Label.new()
 	_tag_lbl.add_theme_font_size_override("font_size", 13)
 	_tag_lbl.add_theme_color_override("font_color", Color(0.75, 0.80, 0.86))
-	vb.add_child(_tag_lbl)
+	title_vb.add_child(_tag_lbl)
 
 	_title_lbl = Label.new()
 	_title_lbl.add_theme_font_size_override("font_size", 30)
 	_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.82))
-	vb.add_child(_title_lbl)
+	title_vb.add_child(_title_lbl)
 
 	_cap_lbl = Label.new()
 	_cap_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

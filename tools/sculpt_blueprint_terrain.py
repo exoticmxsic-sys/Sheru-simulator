@@ -267,36 +267,48 @@ def save_pbr_layer(stem: str, albedo: np.ndarray, base_rough: float, n_str: floa
 
 def synth_natural_ground_layers() -> None:
     sz = 512
-    # 1. Forest Earth / Dark Pine-Needle Loam (warm damp olive-brown, NO bright green!)
-    n1 = fbm_2d(sz, 31, [(8, 0.45), (24, 0.30), (72, 0.15), (192, 0.10)])
-    n2 = fbm_2d(sz, 37, [(16, 0.55), (64, 0.45)])
-    r = 66.0 + n1 * 42.0 + n2 * 14.0
-    g = 62.0 + n1 * 38.0 + n2 * 16.0
-    b = 45.0 + n1 * 26.0 + n2 * 10.0
-    # Subtle scattered muted dry pine needle & pebble specks
     rng = np.random.default_rng(77)
-    speck = (rng.random((sz, sz)) > 0.94).astype(np.float32) * 22.0
-    alb_earth = np.clip(np.stack([r + speck * 0.9, g + speck * 0.7, b + speck * 0.4], axis=-1), 0, 255).astype(np.uint8)
-    save_pbr_layer("forest_earth", alb_earth, 0.90, 4.2)
+
+    # 1. Forest Earth / Dark Pine-Needle Loam (warm damp olive-brown, NO bright green!)
+    if not (OUT_DIR / "forest_earth_albedo.png").exists():
+        n1 = fbm_2d(sz, 31, [(8, 0.45), (24, 0.30), (72, 0.15), (192, 0.10)])
+        n2 = fbm_2d(sz, 37, [(16, 0.55), (64, 0.45)])
+        r = 66.0 + n1 * 42.0 + n2 * 14.0
+        g = 62.0 + n1 * 38.0 + n2 * 16.0
+        b = 45.0 + n1 * 26.0 + n2 * 10.0
+        speck = (rng.random((sz, sz)) > 0.94).astype(np.float32) * 22.0
+        alb_earth = np.clip(np.stack([r + speck * 0.9, g + speck * 0.7, b + speck * 0.4], axis=-1), 0, 255).astype(np.uint8)
+        save_pbr_layer("forest_earth", alb_earth, 0.90, 4.2)
+    else:
+        print("[TerrainSculpt] Using AI PBR forest_earth!")
 
     # 2. Slate Cliff Rock (cool dark charcoal-brown matching stormy video cliffs!)
-    rk1 = fbm_2d(sz, 53, [(6, 0.50), (18, 0.30), (54, 0.20)])
-    rk2 = fbm_2d(sz, 59, [(12, 0.55), (48, 0.45)])
-    strata = np.sin(np.linspace(0, 10 * np.pi, sz)[:, None] + rk1 * 4.5) * 0.5 + 0.5
-    v = rk1 * 0.52 + rk2 * 0.32 + strata * 0.16
-    alb_rock = np.clip(np.stack([68.0 + v * 66.0, 68.0 + v * 62.0, 66.0 + v * 58.0], axis=-1), 0, 255).astype(np.uint8)
-    save_pbr_layer("slate_rock", alb_rock, 0.84, 5.2)
+    if not (OUT_DIR / "slate_rock_albedo.png").exists():
+        rk1 = fbm_2d(sz, 53, [(6, 0.50), (18, 0.30), (54, 0.20)])
+        rk2 = fbm_2d(sz, 59, [(12, 0.55), (48, 0.45)])
+        strata = np.sin(np.linspace(0, 10 * np.pi, sz)[:, None] + rk1 * 4.5) * 0.5 + 0.5
+        v = rk1 * 0.52 + rk2 * 0.32 + strata * 0.16
+        alb_rock = np.clip(np.stack([68.0 + v * 66.0, 68.0 + v * 62.0, 66.0 + v * 58.0], axis=-1), 0, 255).astype(np.uint8)
+        save_pbr_layer("slate_rock", alb_rock, 0.84, 5.2)
+    else:
+        print("[TerrainSculpt] Using AI PBR slate_rock!")
 
     # 3. Dirt Trail / Quarry Gravel (natural dusty brown-ochre)
-    d1 = fbm_2d(sz, 61, [(8, 0.45), (28, 0.35), (96, 0.20)])
-    peb = (rng.random((sz, sz)) > 0.92).astype(np.float32) * 28.0
-    alb_dirt = np.clip(np.stack([92.0 + d1 * 48.0 + peb, 77.0 + d1 * 40.0 + peb * 0.9, 58.0 + d1 * 28.0 + peb * 0.7], axis=-1), 0, 255).astype(np.uint8)
-    save_pbr_layer("dirt_trail", alb_dirt, 0.92, 4.0)
+    if not (OUT_DIR / "dirt_trail_albedo.png").exists():
+        d1 = fbm_2d(sz, 61, [(8, 0.45), (28, 0.35), (96, 0.20)])
+        peb = (rng.random((sz, sz)) > 0.92).astype(np.float32) * 28.0
+        alb_dirt = np.clip(np.stack([92.0 + d1 * 48.0 + peb, 77.0 + d1 * 40.0 + peb * 0.9, 58.0 + d1 * 28.0 + peb * 0.7], axis=-1), 0, 255).astype(np.uint8)
+        save_pbr_layer("dirt_trail", alb_dirt, 0.92, 4.0)
+    else:
+        print("[TerrainSculpt] Using AI PBR dirt_trail!")
 
     # 4. Wet Dark Mud / Swamp Marsh (damp reflective dark peat)
-    m1 = fbm_2d(sz, 83, [(6, 0.50), (20, 0.32), (64, 0.18)])
-    alb_mud = np.clip(np.stack([42.0 + m1 * 28.0, 39.0 + m1 * 26.0, 31.0 + m1 * 20.0], axis=-1), 0, 255).astype(np.uint8)
-    save_pbr_layer("wet_mud", alb_mud, 0.44, 3.2)
+    if not (OUT_DIR / "wet_mud_albedo.png").exists():
+        m1 = fbm_2d(sz, 83, [(6, 0.50), (20, 0.32), (64, 0.18)])
+        alb_mud = np.clip(np.stack([42.0 + m1 * 28.0, 39.0 + m1 * 26.0, 31.0 + m1 * 20.0], axis=-1), 0, 255).astype(np.uint8)
+        save_pbr_layer("wet_mud", alb_mud, 0.44, 3.2)
+    else:
+        print("[TerrainSculpt] Using AI PBR wet_mud!")
 
 
 def main() -> None:

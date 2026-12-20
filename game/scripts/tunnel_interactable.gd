@@ -90,9 +90,7 @@ func _build_visual() -> void:
 		return
 
 	if kind == ItemKind.CAMPFIRE:
-		var stone_mat := StandardMaterial3D.new()
-		stone_mat.albedo_color = Color(0.32, 0.30, 0.28)
-		stone_mat.roughness = 0.92
+		var stone_mat := _apply_pbr_tex(StandardMaterial3D.new(), "cavern_rock", 0.0, 0.92)
 		for i in range(8):
 			var ang: float = (float(i) / 8.0) * TAU
 			var st_m := MeshInstance3D.new()
@@ -104,9 +102,7 @@ func _build_visual() -> void:
 			st_m.material_override = stone_mat
 			add_child(st_m)
 
-		var log_mat := StandardMaterial3D.new()
-		log_mat.albedo_color = Color(0.26, 0.16, 0.09)
-		log_mat.roughness = 0.9
+		var log_mat := _apply_pbr_tex(StandardMaterial3D.new(), "wood_plank", 0.0, 0.88)
 		for la: float in [0.0, 1.05, 2.10]:
 			var lg := MeshInstance3D.new()
 			var lm := CylinderMesh.new()
@@ -146,30 +142,29 @@ func _build_visual() -> void:
 	var mat := StandardMaterial3D.new()
 	match kind:
 		ItemKind.FUSE_ITEM:
-			mat.albedo_color = Color(0.95, 0.72, 0.15)
-			mat.metallic = 0.72
+			_apply_pbr_tex(mat, "rust_metal", 0.72, 0.42)
+			mat.albedo_color = Color(1.0, 0.82, 0.28)
 			mat.emission_enabled = true
 			mat.emission = Color(1.0, 0.78, 0.22)
 			mat.emission_energy_multiplier = 2.4
 		ItemKind.MEDKIT:
-			mat.albedo_color = Color(0.86, 0.16, 0.16)
-			mat.roughness = 0.42
+			_apply_pbr_tex(mat, "fabric_khaki", 0.05, 0.55)
+			mat.albedo_color = Color(0.92, 0.22, 0.22)
 		ItemKind.BATTERY:
-			mat.albedo_color = Color(0.18, 0.68, 0.95)
-			mat.metallic = 0.6
+			_apply_pbr_tex(mat, "concrete_tunnel", 0.60, 0.45)
+			mat.albedo_color = Color(0.24, 0.76, 1.0)
 			mat.emission_enabled = true
 			mat.emission = Color(0.20, 0.84, 1.0)
 			mat.emission_energy_multiplier = 1.6
 		ItemKind.SWITCH_BOX:
-			mat.albedo_color = Color(0.25, 0.30, 0.28)
-			mat.metallic = 0.75
+			_apply_pbr_tex(mat, "rust_metal", 0.75, 0.52)
+			mat.albedo_color = Color(0.76, 0.82, 0.78)
 		ItemKind.BUNKER_DOOR:
-			mat.albedo_color = Color(0.22, 0.24, 0.26)
-			mat.metallic = 0.82
-			mat.roughness = 0.48
+			_apply_pbr_tex(mat, "rust_metal", 0.82, 0.48)
+			mat.albedo_color = Color(0.66, 0.70, 0.72)
 		ItemKind.RESCUE_RADIO:
-			mat.albedo_color = Color(0.16, 0.42, 0.26)
-			mat.metallic = 0.65
+			_apply_pbr_tex(mat, "rust_metal", 0.65, 0.50)
+			mat.albedo_color = Color(0.35, 0.72, 0.46)
 			mat.emission_enabled = true
 			mat.emission = Color(0.22, 0.95, 0.52)
 			mat.emission_energy_multiplier = 1.4
@@ -268,3 +263,17 @@ func open_door() -> void:
 		_used = true
 		var tw: Tween = create_tween()
 		tw.tween_property(self, "position:x", position.x + 2.8, 1.1)
+
+
+func _apply_pbr_tex(mat: StandardMaterial3D, stem: String, metallic: float, rough: float) -> StandardMaterial3D:
+	mat.metallic = metallic
+	mat.roughness = rough
+	var base: String = "res://assets_generated/textures/" + stem
+	if ResourceLoader.exists(base + "_albedo.png"):
+		mat.albedo_texture = load(base + "_albedo.png")
+	if ResourceLoader.exists(base + "_normal.png"):
+		mat.normal_enabled = true
+		mat.normal_texture = load(base + "_normal.png")
+	if ResourceLoader.exists(base + "_roughness.png"):
+		mat.roughness_texture = load(base + "_roughness.png")
+	return mat

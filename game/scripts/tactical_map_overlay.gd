@@ -53,7 +53,16 @@ func _build_ui() -> void:
 	shell.add_child(main_vb)
 
 	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 10)
 	main_vb.add_child(hdr)
+
+	if ResourceLoader.exists("res://icon.png"):
+		var m_logo := TextureRect.new()
+		m_logo.texture = load("res://icon.png") as Texture2D
+		m_logo.custom_minimum_size = Vector2(36, 36)
+		m_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		m_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		hdr.add_child(m_logo)
 
 	var title := Label.new()
 	title.text = "THE ENDLESS TUNNELS — 2km x 2km TACTICAL MAP  (1 Grid = 200m)"

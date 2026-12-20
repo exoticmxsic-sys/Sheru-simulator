@@ -13,14 +13,21 @@ from PIL import Image, ImageFilter
 SIZE = 1024
 
 
-def _make_seamless(arr: np.ndarray) -> np.ndarray:
-    """Blend opposite wrap boundaries via mirrored half-offset crossfade."""
+def _make_seamless(arr: np.ndarray, margin_frac: float = 0.08) -> np.ndarray:
+    """Keep center 84%+ of photo crisp while cross-blending only the outer border band
+    with a half-offset copy so opposing tile edges wrap with mathematically zero seam."""
     h, w = arr.shape[:2]
-    yy = np.linspace(0.0, 2.0 * np.pi, h, endpoint=False)[:, None]
-    xx = np.linspace(0.0, 2.0 * np.pi, w, endpoint=False)[None, :]
-    wx = 0.5 - 0.5 * np.cos(xx)
-    wy = 0.5 - 0.5 * np.cos(yy)
-    mask = np.clip(wx * wy, 0.0, 1.0)
+    mx = max(4, int(w * margin_frac))
+    my = max(4, int(h * margin_frac))
+    wx = np.ones(w, dtype=np.float32)
+    wy = np.ones(h, dtype=np.float32)
+    ramp_x = 0.5 - 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, mx, dtype=np.float32))
+    ramp_y = 0.5 - 0.5 * np.cos(np.pi * np.linspace(0.0, 1.0, my, dtype=np.float32))
+    wx[:mx] = ramp_x
+    wx[w - mx:] = ramp_x[::-1]
+    wy[:my] = ramp_y
+    wy[h - my:] = ramp_y[::-1]
+    mask = np.clip(wy[:, None] * wx[None, :], 0.0, 1.0)
     if arr.ndim == 3:
         mask = mask[..., None]
     shifted = np.roll(np.roll(arr, h // 2, axis=0), w // 2, axis=1)
@@ -148,6 +155,23 @@ def synth_fabric_khaki(size: int = SIZE) -> tuple[np.ndarray, float, float]:
     return np.clip(np.stack([r, g, b], axis=-1), 0, 255).astype(np.uint8), 1.8, 0.88
 
 
+TERRAIN_LAYER_STEMS = {
+    "forest_earth": (768, 4.0, 0.90),
+    "slate_rock": (768, 4.8, 0.84),
+    "dirt_trail": (768, 3.8, 0.91),
+    "wet_mud": (768, 3.4, 0.42),
+}
+
+STRUCT_AI_TUNING = {
+    "brick_tunnel": (4.4, 0.82),
+    "concrete_tunnel": (3.2, 0.78),
+    "cavern_rock": (4.8, 0.84),
+    "rust_metal": (3.6, 0.54),
+    "wood_plank": (3.8, 0.86),
+    "fabric_khaki": (2.0, 0.88),
+    "jungle_earth": (3.8, 0.90),
+}
+
 SYNTH_PRESETS = {
     "brick_tunnel": synth_brick,
     "concrete_tunnel": synth_concrete,
@@ -161,25 +185,48 @@ SYNTH_PRESETS = {
 
 def build_all_textures(ai_dir: Path, out_dir: Path) -> dict[str, dict[str, str]]:
     out_dir.mkdir(parents=True, exist_ok=True)
+    terrain_dir = out_dir.parent / "terrain"
+    terrain_dir.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, dict[str, str]] = {}
 
-    # 1. Convert any user-supplied AI HD photos in assets_raw/textures_ai/ -> seamless PBR trio
+    # 1. Convert any AI HD photos in assets_raw/textures_ai/ -> seamless PBR trio
     if ai_dir.exists():
         for img_path in sorted(ai_dir.iterdir()):
             if img_path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
                 continue
             stem = img_path.stem.lower().replace(" ", "_")
-            im = Image.open(img_path).convert("RGB").resize((SIZE, SIZE), Image.Resampling.LANCZOS)
-            arr = _make_seamless(np.asarray(im, dtype=np.float32)).astype(np.uint8)
-            norm, rough = height_to_normal_and_roughness(arr, strength=3.4, base_rough=0.72)
-            a_p = out_dir / f"{stem}_albedo.png"
-            n_p = out_dir / f"{stem}_normal.png"
-            r_p = out_dir / f"{stem}_roughness.png"
+            if stem in TERRAIN_LAYER_STEMS:
+                t_sz, n_str, r_base = TERRAIN_LAYER_STEMS[stem]
+                target_dir = terrain_dir
+                margin = 0.09
+            else:
+                t_sz = SIZE
+                n_str, r_base = STRUCT_AI_TUNING.get(stem, (3.4, 0.75))
+                target_dir = out_dir
+                margin = 0.06
+
+            im = Image.open(img_path).convert("RGB").resize((t_sz, t_sz), Image.Resampling.LANCZOS)
+            arr = _make_seamless(np.asarray(im, dtype=np.float32), margin_frac=margin).astype(np.uint8)
+            norm, rough = height_to_normal_and_roughness(arr, strength=n_str, base_rough=r_base)
+            a_p = target_dir / f"{stem}_albedo.png"
+            n_p = target_dir / f"{stem}_normal.png"
+            r_p = target_dir / f"{stem}_roughness.png"
             Image.fromarray(arr, "RGB").save(a_p, optimize=True)
             Image.fromarray(norm, "RGB").save(n_p, optimize=True)
             Image.fromarray(rough, "RGB").save(r_p, optimize=True)
             manifest[stem] = {"albedo": str(a_p), "normal": str(n_p), "roughness": str(r_p)}
-            print(f"[TexSynth] AI Photo -> Seamless PBR set: {stem}")
+            print(f"[TexSynth] AI Photo -> Seamless PBR set ({t_sz}px): {target_dir.name}/{stem}")
+
+    # Fallback: if caller uses jungle_earth on terrain pads, alias forest_earth AI photo if provided
+    if "jungle_earth" not in manifest and (ai_dir / "forest_earth.jpg").exists():
+        fe_src = ai_dir / "forest_earth.jpg"
+        im = Image.open(fe_src).convert("RGB").resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+        arr = _make_seamless(np.asarray(im, dtype=np.float32), margin_frac=0.08).astype(np.uint8)
+        norm, rough = height_to_normal_and_roughness(arr, strength=3.8, base_rough=0.90)
+        for suffix, data_arr in [("albedo", arr), ("normal", norm), ("roughness", rough)]:
+            Image.fromarray(data_arr, "RGB").save(out_dir / f"jungle_earth_{suffix}.png", optimize=True)
+        manifest["jungle_earth"] = {"albedo": str(out_dir / "jungle_earth_albedo.png")}
+        print("[TexSynth] AI Photo -> jungle_earth fallback mapped from forest_earth")
 
     # 2. Ensure all core preset PBR trios exist (without overwriting AI-supplied custom versions!)
     for name, fn in SYNTH_PRESETS.items():
