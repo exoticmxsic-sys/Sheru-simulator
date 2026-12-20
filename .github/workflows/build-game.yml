@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           python3 tools/prepare_deer_packs.py
           python3 tools/texture_synth.py
-          blender --background --python tools/blender_process_assets.py
+          blender --background --python-exit-code 1 --python tools/blender_process_assets.py
           du -sh game/assets/ game/assets_generated/
           ls -lh game/assets/02_trees_rocks_mountains/distant_mountains/ | head -n 10
           ls -lh game/assets/02_trees_rocks_mountains/trees/ | head -n 15
@@ -130,6 +130,7 @@ jobs:
             REL_USER="${{ secrets.KEY_ALIAS }}"
             REL_PASS="${{ secrets.KEY_PASSWORD }}"
           else
+            rm -f /tmp/release.jks
             keytool -genkeypair -keystore /tmp/release.jks -storetype PKCS12 \
               -alias servierdebug -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass servier123 -keypass servier123 \
@@ -142,11 +143,13 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$REL_PASS" >> "$GITHUB_ENV"
 
           # Headless import pass (imports textures, OGGs & GLBs cleanly + creates editor config)
-          godot --headless --path game --import --quit || true
+          godot --headless --path game --import || true
+          ls -la ~/.config/godot/
 
           # Configure Android SDK / JDK paths for Godot 4 headless exporter
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          for cfg in ~/.config/godot/editor_settings-4.7.tres ~/.config/godot/editor_settings-4.tres ~/.config/godot/editor_settings-4.7.0.tres; do
+          ls -la "$SDK_DIR" || true
+          for cfg in ~/.config/godot/editor_settings-4.7.tres ~/.config/godot/editor_settings-4.tres ~/.config/godot/editor_settings-4.7.2.tres; do
             cat > "$cfg" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -159,6 +162,14 @@ jobs:
           EOF
           done
           sed -i 's/^          //' ~/.config/godot/editor_settings-*.tres
+
+          # Inject release keystore explicitly into Preset 1 ("Android AAB")
+          cat >> game/export_presets.cfg <<EOF
+          keystore/release="/tmp/release.jks"
+          keystore/release_user="${REL_USER}"
+          keystore/release_password="${REL_PASS}"
+          EOF
+          sed -i 's/^          //' game/export_presets.cfg
 
       - name: Export Android Debug APK & Gradle AAB
         run: |
@@ -182,7 +193,7 @@ jobs:
               assert zf.testzip() is None
               names = zf.namelist()
               print("APK entries:", len(names))
-              for pat in ["lib/", "assets/", "AndroidManifest.xml", "kabir_hero.glb", "ColoradoTerrain_mesh.glb", "BackgroundMountainsGrassy.glb", "JoystickBG.png"]:
+              for pat in ["lib/", "assets/", "AndroidManifest.xml", "classes.dex", "ColoradoTerrain", "BackgroundMountains", "JoystickBG"]:
                   hits = [n for n in names if pat in n]
                   print(f"  match {pat!r}: {len(hits)} -> {hits[:3]}")
           '

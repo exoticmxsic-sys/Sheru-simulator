@@ -732,10 +732,11 @@ def process_deer_packs() -> None:
 
 
 def main() -> None:
-    if str(ROOT / "tools") not in sys.path:
-        sys.path.insert(0, str(ROOT / "tools"))
-    import texture_synth
-    texture_synth.build_all_textures(RAW_DIR / "textures_ai", TEX_DIR)
+    if not (TEX_DIR / "brick_tunnel_albedo.png").exists():
+        if str(ROOT / "tools") not in sys.path:
+            sys.path.insert(0, str(ROOT / "tools"))
+        import texture_synth
+        texture_synth.build_all_textures(RAW_DIR / "textures_ai", TEX_DIR)
     build_starter_kit()
     process_deer_packs()
     process_raw_drop_folder()
