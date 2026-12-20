@@ -1,5 +1,9 @@
 extends Node3D
 
+# Fully AUTOMATIC Dynamic Weather & Atmospheric Time Cycle.
+# Smoothly cycles: Overcast Mist -> Rain Storm (+ lightning) -> Clearing Fog -> Golden Sunset -> Dusk Mist -> repeat.
+# ZERO manual weather toggles!
+
 var world_env: WorldEnvironment
 var sun_light: DirectionalLight3D
 
@@ -7,12 +11,96 @@ var _sky_mat: PanoramaSkyMaterial
 var _env: Environment
 
 var _rain_fx: GPUParticles3D
-var _snow_fx: GPUParticles3D
 var _fog_fx: GPUParticles3D
 var _ambient_player: AudioStreamPlayer
 
-var _weather_idx: int = 0
-var _biome_idx: int = 0
+const PHASE_DURATION: float = 34.0
+var _cycle_time: float = 2.0  # Starts in dramatic stormy overcast matching the BTS video
+var _active_phase: int = -1
+var _lightning_timer: float = 4.5
+var _flash_energy: float = 0.0
+var _cur_sun_col: Color = Color(0.76, 0.80, 0.86)
+var _cur_sun_energy: float = 0.92
+var _cur_sun_pitch: float = -38.0
+var _cur_sun_yaw: float = -32.0
+var _cur_fog_col: Color = Color(0.36, 0.42, 0.47)
+var _cur_fog_dens: float = 0.00145
+var _cur_amb_col: Color = Color(0.46, 0.52, 0.58)
+var _cur_amb_energy: float = 0.46
+var _last_indoor_state: bool = false
+
+const PHASES: Array = [
+	{
+		"name": "Overcast Mist",
+		"pano": "Day Sun Mid Overcast1_panorama.png",
+		"fog_col": Color(0.38, 0.43, 0.48),
+		"fog_dens": 0.00150,
+		"sun_col": Color(0.80, 0.84, 0.90),
+		"sun_energy": 0.98,
+		"sun_pitch": -42.0,
+		"sun_yaw": -35.0,
+		"amb_energy": 0.48,
+		"audio": "ForestAmbince.ogg",
+		"rain": false,
+		"fog_puff": true,
+	},
+	{
+		"name": "Rain Storm",
+		"pano": "RainyForestCubemap_panorama.png",
+		"fog_col": Color(0.24, 0.29, 0.34),
+		"fog_dens": 0.00205,
+		"sun_col": Color(0.58, 0.66, 0.78),
+		"sun_energy": 0.62,
+		"sun_pitch": -50.0,
+		"sun_yaw": -28.0,
+		"amb_energy": 0.38,
+		"audio": "RainAmbience.ogg",
+		"rain": true,
+		"fog_puff": true,
+	},
+	{
+		"name": "Clearing Fog",
+		"pano": "MountainsCubemap_panorama.png",
+		"fog_col": Color(0.56, 0.60, 0.62),
+		"fog_dens": 0.00115,
+		"sun_col": Color(0.95, 0.92, 0.84),
+		"sun_energy": 1.32,
+		"sun_pitch": -36.0,
+		"sun_yaw": -46.0,
+		"amb_energy": 0.50,
+		"audio": "ForestAmbince.ogg",
+		"rain": false,
+		"fog_puff": true,
+	},
+	{
+		"name": "Golden Sunset",
+		"pano": "Epic Sunset B Equirect_panorama.png",
+		"fog_col": Color(0.52, 0.36, 0.30),
+		"fog_dens": 0.00125,
+		"sun_col": Color(1.0, 0.58, 0.30),
+		"sun_energy": 1.18,
+		"sun_pitch": -17.0,
+		"sun_yaw": -68.0,
+		"amb_energy": 0.35,
+		"audio": "Gaia Ambient Audio Night.ogg",
+		"rain": false,
+		"fog_puff": false,
+	},
+	{
+		"name": "Dusk Mist",
+		"pano": "Haze_ColdIncomingSnow_EquiRect_panorama.png",
+		"fog_col": Color(0.18, 0.22, 0.29),
+		"fog_dens": 0.00180,
+		"sun_col": Color(0.45, 0.54, 0.72),
+		"sun_energy": 0.44,
+		"sun_pitch": -28.0,
+		"sun_yaw": -10.0,
+		"amb_energy": 0.28,
+		"audio": "Gaia Ambient Audio Night.ogg",
+		"rain": false,
+		"fog_puff": true,
+	},
+]
 
 
 func setup(env_node: WorldEnvironment, sun_node: DirectionalLight3D) -> void:
@@ -24,31 +112,27 @@ func setup(env_node: WorldEnvironment, sun_node: DirectionalLight3D) -> void:
 	sky.sky_material = _sky_mat
 	_env.background_mode = Environment.BG_SKY
 	_env.sky = sky
+	_env.fog_enabled = true
 
 	_ambient_player = AudioStreamPlayer.new()
-	_ambient_player.volume_db = -11.0
+	_ambient_player.volume_db = -10.0
 	_ambient_player.finished.connect(func(): _ambient_player.play())
 	add_child(_ambient_player)
 
 	_rain_fx = _make_particles(
-		520, 0.85,
-		Vector3(26.0, 1.5, 26.0), Vector3(0.8, -24.0, 0.5),
-		Vector2(0.10, 1.15), "res://assets/03_skybox_weather/weather_vfx/DAX_Rain_0.png",
-		Color(0.82, 0.90, 1.0, 0.58)
-	)
-	_snow_fx = _make_particles(
-		450, 3.8,
-		Vector3(28.0, 1.5, 28.0), Vector3(1.1, -2.1, 0.7),
-		Vector2(0.24, 0.24), "res://assets/03_skybox_weather/weather_vfx/SnowParticle.png",
-		Color(0.95, 0.97, 1.0, 0.78)
+		360, 0.75,
+		Vector3(24.0, 1.2, 24.0), Vector3(1.2, -26.0, 0.7),
+		Vector2(0.08, 1.25), "res://assets/03_skybox_weather/weather_vfx/DAX_Rain_0.png",
+		Color(0.80, 0.88, 0.96, 0.52)
 	)
 	_fog_fx = _make_particles(
-		70, 5.5,
-		Vector3(32.0, 1.0, 32.0), Vector3(0.6, 0.08, 0.3),
-		Vector2(7.5, 4.2), "res://assets/03_skybox_weather/weather_vfx/GroundFogPuff.png",
-		Color(0.82, 0.85, 0.90, 0.16)
+		44, 5.2,
+		Vector3(34.0, 1.2, 34.0), Vector3(0.75, 0.05, 0.4),
+		Vector2(8.5, 4.8), "res://assets/03_skybox_weather/weather_vfx/GroundFogPuff.png",
+		Color(0.78, 0.82, 0.86, 0.14)
 	)
-	_fog_fx.position = Vector3(0.0, -9.5, 0.0)
+	_fog_fx.position = Vector3(0.0, -9.8, 0.0)
+	_enter_phase(0, true)
 
 
 func _make_particles(cnt: int, life: float, box: Vector3, grav: Vector3, qsize: Vector2, tex_path: String, col: Color) -> GPUParticles3D:
@@ -56,7 +140,7 @@ func _make_particles(cnt: int, life: float, box: Vector3, grav: Vector3, qsize: 
 	gp.amount = cnt
 	gp.lifetime = life
 	gp.emitting = false
-	gp.visibility_aabb = AABB(Vector3(-30, -30, -30), Vector3(60, 40, 60))
+	gp.visibility_aabb = AABB(Vector3(-32, -32, -32), Vector3(64, 44, 64))
 
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
@@ -82,79 +166,40 @@ func _make_particles(cnt: int, life: float, box: Vector3, grav: Vector3, qsize: 
 	return gp
 
 
-func apply_state(biome_idx: int, weather_idx: int) -> void:
-	_biome_idx = biome_idx
-	_weather_idx = weather_idx
+func _enter_phase(idx: int, instant: bool = false) -> void:
+	_active_phase = idx
+	var p: Dictionary = PHASES[idx]
+	var pname: String = str(p["name"])
+	GameManager.set_auto_weather(idx, pname)
 
-	var pano_file := "Day Sun Peak Summersky_panorama.png"
-	var fog_col := Color(0.56, 0.68, 0.78)
-	var fog_dens := 0.00055
-	var sun_col := Color(1.0, 0.96, 0.88)
-	var sun_energy := 1.45
-	var sun_pitch := -46.0
-	var amb_energy := 0.48
-	var amb_audio := "ForestAmbince.ogg"
-
-	if biome_idx == 1:
-		pano_file = "AlaskaBiomeCubemap_panorama.png"
-		fog_col = Color(0.68, 0.76, 0.85)
-		amb_audio = "WinterAmbience.ogg"
-	elif biome_idx == 2:
-		pano_file = "DesertBiomeCubemap_panorama.png"
-		fog_col = Color(0.78, 0.68, 0.56)
-		sun_col = Color(1.0, 0.92, 0.76)
-		sun_energy = 1.65
-		amb_audio = "DesertAmbience.ogg"
-
-	match weather_idx:
-		1:
-			# Rain Storm
-			pano_file = "RainyForestCubemap_panorama.png"
-			fog_col = Color(0.32, 0.39, 0.46)
-			fog_dens = 0.00145
-			sun_col = Color(0.68, 0.76, 0.88)
-			sun_energy = 0.75
-			amb_energy = 0.42
-			amb_audio = "RainAmbience.ogg"
-		2:
-			# Snowfall
-			pano_file = "Haze_ColdIncomingSnow_EquiRect_panorama.png"
-			fog_col = Color(0.72, 0.78, 0.86)
-			fog_dens = 0.00135
-			sun_col = Color(0.84, 0.90, 0.98)
-			sun_energy = 0.90
-			amb_energy = 0.52
-			amb_audio = "SnowAmbience.ogg"
-		3:
-			# Sunset Mist
-			pano_file = "Epic Sunset B Equirect_panorama.png"
-			fog_col = Color(0.58, 0.38, 0.32)
-			fog_dens = 0.00105
-			sun_col = Color(1.0, 0.58, 0.30)
-			sun_energy = 1.15
-			sun_pitch = -18.0
-			amb_energy = 0.34
-			amb_audio = "Gaia Ambient Audio Night.ogg"
-
-	var pano_path := "res://assets/03_skybox_weather/skyboxes/" + pano_file
+	var pano_path: String = "res://assets/03_skybox_weather/skyboxes/" + str(p["pano"])
 	if ResourceLoader.exists(pano_path):
 		_sky_mat.panorama = load(pano_path)
 
-	if sun_light:
-		sun_light.light_color = sun_col
-		sun_light.light_energy = sun_energy
-		sun_light.rotation_degrees = Vector3(sun_pitch, -34.0, 0.0)
+	if instant:
+		_cur_sun_col = p["sun_col"]
+		_cur_sun_energy = float(p["sun_energy"])
+		_cur_sun_pitch = float(p["sun_pitch"])
+		_cur_sun_yaw = float(p["sun_yaw"])
+		_cur_fog_col = p["fog_col"]
+		_cur_fog_dens = float(p["fog_dens"])
+		_cur_amb_energy = float(p["amb_energy"])
+		_cur_amb_col = _cur_fog_col.lerp(Color.WHITE, 0.28)
+		_push_env_values()
 
-	if _env:
-		_env.ambient_light_color = fog_col.lerp(Color.WHITE, 0.3)
-		_env.ambient_light_energy = amb_energy
-		_env.fog_enabled = true
-		_env.fog_light_color = fog_col
-		_env.fog_density = fog_dens
+	_sync_audio_and_particles()
 
-	_sync_particle_emission()
 
-	var audio_path := "res://assets/03_skybox_weather/weather_audio/" + amb_audio
+func _sync_audio_and_particles() -> void:
+	var outdoor: bool = not GameManager.inside_tunnel
+	var p: Dictionary = PHASES[maxi(0, _active_phase)]
+	if _rain_fx:
+		_rain_fx.emitting = outdoor and bool(p["rain"])
+	if _fog_fx:
+		_fog_fx.emitting = outdoor and bool(p["fog_puff"])
+
+	var audio_file: String = str(p["audio"]) if outdoor else "IndoorAmbience.ogg"
+	var audio_path: String = "res://assets/03_skybox_weather/weather_audio/" + audio_file
 	if ResourceLoader.exists(audio_path):
 		var st: AudioStream = load(audio_path)
 		if st and _ambient_player.stream != st:
@@ -162,16 +207,59 @@ func apply_state(biome_idx: int, weather_idx: int) -> void:
 			_ambient_player.play()
 
 
-func _sync_particle_emission() -> void:
-	var outdoor := not GameManager.inside_tunnel
-	if _rain_fx:
-		_rain_fx.emitting = outdoor and _weather_idx == 1
-	if _snow_fx:
-		_snow_fx.emitting = outdoor and _weather_idx == 2
-	if _fog_fx:
-		_fog_fx.emitting = outdoor and (_weather_idx == 1 or _weather_idx == 3)
+func _push_env_values() -> void:
+	if sun_light:
+		if GameManager.inside_tunnel:
+			sun_light.light_energy = 0.04
+		else:
+			sun_light.light_color = _cur_sun_col.lerp(Color(0.85, 0.92, 1.0), clampf(_flash_energy * 0.35, 0.0, 0.8))
+			sun_light.light_energy = _cur_sun_energy + _flash_energy
+			sun_light.rotation_degrees = Vector3(_cur_sun_pitch, _cur_sun_yaw, 0.0)
+	if _env:
+		if GameManager.inside_tunnel:
+			_env.fog_light_color = Color(0.05, 0.06, 0.08)
+			_env.fog_density = 0.014
+			_env.ambient_light_color = Color(0.16, 0.18, 0.22)
+			_env.ambient_light_energy = 0.26
+		else:
+			_env.fog_light_color = _cur_fog_col
+			_env.fog_density = _cur_fog_dens
+			_env.ambient_light_color = _cur_amb_col
+			_env.ambient_light_energy = _cur_amb_energy + _flash_energy * 0.18
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	global_position = GameManager.player_world_pos + Vector3(0.0, 12.0, 0.0)
-	_sync_particle_emission()
+
+	_cycle_time += delta
+	var total_dur: float = PHASE_DURATION * float(PHASES.size())
+	var wrapped: float = fposmod(_cycle_time, total_dur)
+	var target_idx: int = int(floor(wrapped / PHASE_DURATION)) % PHASES.size()
+	if target_idx != _active_phase:
+		_enter_phase(target_idx, false)
+
+	var indoor: bool = GameManager.inside_tunnel
+	if indoor != _last_indoor_state:
+		_last_indoor_state = indoor
+		_sync_audio_and_particles()
+
+	var p: Dictionary = PHASES[maxi(0, _active_phase)]
+	var t_lerp: float = minf(1.0, delta * 0.45)
+	_cur_sun_col = _cur_sun_col.lerp(p["sun_col"], t_lerp)
+	_cur_sun_energy = lerpf(_cur_sun_energy, float(p["sun_energy"]), t_lerp)
+	_cur_sun_pitch = lerpf(_cur_sun_pitch, float(p["sun_pitch"]), t_lerp)
+	_cur_sun_yaw = lerpf(_cur_sun_yaw, float(p["sun_yaw"]), t_lerp)
+	_cur_fog_col = _cur_fog_col.lerp(p["fog_col"], t_lerp)
+	_cur_fog_dens = lerpf(_cur_fog_dens, float(p["fog_dens"]), t_lerp)
+	_cur_amb_energy = lerpf(_cur_amb_energy, float(p["amb_energy"]), t_lerp)
+	_cur_amb_col = _cur_fog_col.lerp(Color.WHITE, 0.28)
+
+	# Atmospheric lightning flash during Rain Storm phase!
+	if _active_phase == 1 and not indoor:
+		_lightning_timer -= delta
+		if _lightning_timer <= 0.0:
+			_flash_energy = randf_range(1.9, 3.1)
+			_lightning_timer = randf_range(5.5, 11.5)
+	_flash_energy = maxf(0.0, _flash_energy - delta * 6.5)
+
+	_push_env_values()

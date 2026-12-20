@@ -38,7 +38,7 @@ jobs:
             /opt/blender
             ~/.local/share/godot/export_templates
             /tmp/deer_packs_cache
-          key: godot-${{ env.GODOT_VERSION }}-blender-${{ env.BLENDER_VERSION }}-packs-v1
+          key: godot-${{ env.GODOT_VERSION }}-blender-${{ env.BLENDER_VERSION }}-packs-v3
 
       - name: Install Blender 4.2.23 LTS, Godot 4.7.2 & Python imaging deps
         run: |
@@ -86,15 +86,16 @@ jobs:
           fi
           ls -lh "$TPL_ROOT" | grep -E "android|version" || ls -lh "$TPL_ROOT" | head -n 20
 
-      - name: Fetch/Stage Packs 01-04 & Run Headless Blender Asset Pipeline
+      - name: Fetch/Stage Packs 01-04 + 26 Custom Assets & Run Headless Blender 4.2
         run: |
           set -euo pipefail
           python3 tools/prepare_deer_packs.py
           python3 tools/texture_synth.py
+          python3 tools/sculpt_blueprint_terrain.py
           blender --background --python-exit-code 1 --python tools/blender_process_assets.py
-          du -sh game/assets/ game/assets_generated/
-          ls -lh game/assets/02_trees_rocks_mountains/distant_mountains/ | head -n 10
-          ls -lh game/assets/02_trees_rocks_mountains/trees/ | head -n 15
+          du -sh game/assets/ game/assets_generated/ game/assets_generated/custom/ game/assets_generated/placeholders/ game/assets_generated/terrain/
+          ls -lh game/assets_generated/custom/characters_creatures/ game/assets_generated/custom/map_environment/ game/assets_generated/custom/props_tools/ game/assets_generated/custom/tunnels_maze/
+          ls -lh game/assets/04_controls_hud/controls/ | head -n 20
 
       - name: Prepare Godot Android Build Template, Keystore & SDK Config
         run: |
@@ -199,7 +200,7 @@ jobs:
               assert zf.testzip() is None
               names = zf.namelist()
               print("APK entries:", len(names))
-              for pat in ["lib/", "assets/", "AndroidManifest.xml", "classes.dex", "ColoradoTerrain", "BackgroundMountains", "JoystickBG"]:
+              for pat in ["lib/", "assets/", "AndroidManifest.xml", "classes.dex", "servier_2km_terrain", "kabir.glb", "helipad_pad", "mining_locomotive", "shadow_crawler", "JoystickBG", "Atlas_ButtonRound"]:
                   hits = [n for n in names if pat in n]
                   print(f"  match {pat!r}: {len(hits)} -> {hits[:3]}")
           '
@@ -211,6 +212,5 @@ jobs:
           path: |
             build/servier-game-debug.apk
             build/servier-game-release.aab
-            game/assets_generated/starter/*.glb
           retention-days: 14
           if-no-files-found: warn

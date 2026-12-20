@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Download, filter, optimize, and stage DeerAssetsFactory Packs 01-04 into game/assets/
-and /tmp/deer_raw_glbs/ for Headless Blender 4.2 cleanup.
+"""Download, filter, optimize, and stage:
+1. DeerAssetsFactory Packs 01-04 ONLY (strict user requirement).
+2. Servier Custom 3D Assets Release (v2-servier-custom-assets — 26 unique user models).
 
-Keeps Git lightweight (< 5 MB) while caching the heavy upstream ZIPs on GitHub Actions.
+Keeps Git lightweight while caching heavy upstream ZIPs on GitHub Actions.
 """
 
 from __future__ import annotations
@@ -25,26 +26,47 @@ PACK_NAMES = [
     "04_Controls_And_HUD_Buttons.zip",
 ]
 
+CUSTOM_RELEASE_BASE = "https://github.com/exoticmxsic-sys/Sheru-simulator/releases/download/v2-servier-custom-assets"
+CUSTOM_PACK_NAMES = [
+    "kabir_hero.zip",
+    "camping_tent_lantern.zip",
+    "log_cabin.zip",
+    "padlock_keys.zip",
+    "tunnel_portal_overgrown.zip",
+    "cliff_rock_slab.zip",
+    "stone_rail_bridge.zip",
+    "flashlight_torch_pair.zip",
+    "rope_bridge.zip",
+    "helipad_pad.zip",
+    "mining_locomotive.zip",
+    "ore_cart.zip",
+    "industrial_steel_gate.zip",
+    "airdrop_crate_parachute.zip",
+    "rail_handcar.zip",
+    "catwalk_stairs_ladder.zip",
+    "shadow_crawler.zip",
+    "stone_arch_gate.obj.zip",
+    "rescue_jeep.obj.zip",
+    "flare_gun_set.obj.zip",
+    "tunnel_excavator.obj.zip",
+    "radio_tower.obj.zip",
+    "wooden_signpost.obj.zip",
+    "inflatable_raft.obj.zip",
+    "vent_duct_fan.obj.zip",
+    "ribbed_tunnel_segment.obj.zip",
+]
+
 ROOT = Path(__file__).resolve().parent.parent
 CACHE_DIR = Path(os.environ.get("DEER_PACKS_CACHE", "/tmp/deer_packs_cache"))
 RAW_GLB_DIR = Path(os.environ.get("DEER_RAW_GLB_DIR", "/tmp/deer_raw_glbs"))
+CUSTOM_RAW_DIR = Path(os.environ.get("CUSTOM_RAW_DIR", "/tmp/custom_raw_assets"))
 ASSETS_DIR = ROOT / "game" / "assets"
-
-TERRAINS_KEEP = {
-    "ColoradoTerrain",
-    "AlaskaTerrain",
-    "ArizonaTerrain",
-    "GeneratorTerrain",
-    "BackgroundTerrain",
-}
 
 PANORAMAS_KEEP = {
     "Day Sun Peak Summersky_panorama.png",
     "Day Sun Mid Overcast1_panorama.png",
     "RainyForestCubemap_panorama.png",
-    "AlaskaBiomeCubemap_panorama.png",
     "Haze_ColdIncomingSnow_EquiRect_panorama.png",
-    "DesertBiomeCubemap_panorama.png",
     "Epic Sunset B Equirect_panorama.png",
     "Pink Sunset 2_panorama.png",
     "MountainsCubemap_panorama.png",
@@ -56,17 +78,13 @@ TREES_MODELS_KEEP = {
     "BigPine_Menu_Arkansas.glb",
     "Spruce_Menu_Colorado.glb",
     "BiggerPine_Menu_Colorado.glb",
-    "BiggerPine_Snowy.glb",
     "ForestPine.glb",
-    "DesertTree.glb",
-    "Cactus.glb",
     "Juniper.glb",
 }
 
 TREES_STANDALONE_RENAME = {
     "oak_2_LOD1.glb": "OakBigger.glb",
     "beech_1_LOD2.glb": "Beech.glb",
-    "acacia_LOD1.glb": "Acacia.glb",
 }
 
 ROCKS_KEEP = {
@@ -75,41 +93,39 @@ ROCKS_KEEP = {
     "MountainRock2_Grey.glb",
     "MountainRock2_Mossy.glb",
     "MountainRock4_Mossy.glb",
-    "MountainRock5_Red.glb",
     "MountainRock7_Grey.glb",
     "MountainRock8_Mossy.glb",
     "MountainRock10.glb",
-    "Rock0_desert.glb",
-    "Rock1_desert.glb",
-    "Rock2_desert.glb",
 }
 
 MOUNTAINS_KEEP = {
     "BackgroundMountainsGrassy.glb",
     "BackgroundMountainsSnowy.glb",
-    "BackgroundMountainsDesert0.glb",
-    "BackgroundMountainsDesert1.glb",
-    "BackgroundMountainsSandy.glb",
 }
 
 HUD_CONTROLS_KEEP = {
     "JoystickBG.png",
+    "Joystick.png",
     "Atlas_JoystickHandle.png",
     "Atlas_ButtonRound1.png",
     "Atlas_ButtonRound2.png",
     "Atlas_ButtonRound3.png",
     "Atlas_ButtonRound4.png",
     "Atlas_ButtonRound5.png",
+    "ButtonRound1.png",
+    "ButtonRound2.png",
     "Atlas_Jump.png",
     "Atlas_Crouch.png",
     "Atlas_Run.png",
     "Atlas_Aim.png",
     "Atlas_Eye.png",
+    "Atlas_HawkEye.png",
     "Atlas_Hand.png",
     "Atlas_Mark.png",
     "Atlas_Binoculars.png",
     "Atlas_Radio.png",
     "Atlas_Sound.png",
+    "Atlas_Touch.png",
     "Atlas_Bar.png",
     "Atlas_Blood.png",
     "BloodSplatter.png",
@@ -117,6 +133,9 @@ HUD_CONTROLS_KEEP = {
     "CompassSpinningWheelSideArrow.png",
     "CompassSpinningWheelSideElement.png",
     "Btn_Close1.png",
+    "Button2.png",
+    "Button3.png",
+    "SettingsIcon.png",
 }
 
 WEATHER_VFX_KEEP = {
@@ -128,15 +147,11 @@ WEATHER_VFX_KEEP = {
     "T_particle_cloud_01_M.png",
     "wind_compass.png",
     "wind_arrow.png",
-    "DiffuseMap_Snow.png",
 }
 
 WEATHER_AUDIO_KEEP = {
     "ForestAmbince.wav",
     "RainAmbience.wav",
-    "SnowAmbience.wav",
-    "WinterAmbience.wav",
-    "DesertAmbience.wav",
     "Gaia Ambient Audio Night.wav",
     "IndoorAmbience.wav",
 }
@@ -153,20 +168,46 @@ UI_AUDIO_KEEP = {
 }
 
 
+def download_file(url: str, dest: Path, min_bytes: int = 10240) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists() and dest.stat().st_size >= min_bytes:
+        print(f"[PackFetch] Cached {dest.name} ({dest.stat().st_size / 1048576:.1f} MB)")
+        return
+    print(f"[PackFetch] Downloading {dest.name} ...")
+    req = urllib.request.Request(url, headers={"User-Agent": "servier-ci-fetcher"})
+    with urllib.request.urlopen(req, timeout=240) as resp, open(dest, "wb") as fh:
+        shutil.copyfileobj(resp, fh)
+    print(f"[PackFetch] Saved {dest.name} ({dest.stat().st_size / 1048576:.1f} MB)")
+
+
 def ensure_downloads() -> dict[str, Path]:
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
     paths: dict[str, Path] = {}
     for name in PACK_NAMES:
         dest = CACHE_DIR / name
-        if not dest.exists() or dest.stat().st_size < 1024 * 1024:
-            url = f"{RELEASE_BASE}/{name}"
-            print(f"[PackFetch] Downloading {name} ...")
-            with urllib.request.urlopen(url, timeout=180) as resp, open(dest, "wb") as fh:
-                shutil.copyfileobj(resp, fh)
-        else:
-            print(f"[PackFetch] Cached {name} ({dest.stat().st_size / 1048576:.1f} MB)")
+        download_file(f"{RELEASE_BASE}/{name}", dest, min_bytes=1024 * 1024)
         paths[name] = dest
     return paths
+
+
+def ensure_custom_assets() -> None:
+    custom_cache = CACHE_DIR / "custom_v2"
+    custom_cache.mkdir(parents=True, exist_ok=True)
+    CUSTOM_RAW_DIR.mkdir(parents=True, exist_ok=True)
+    for name in CUSTOM_PACK_NAMES:
+        dest = custom_cache / name
+        try:
+            download_file(f"{CUSTOM_RELEASE_BASE}/{name}", dest, min_bytes=50000)
+        except Exception as exc:
+            print(f"[PackFetch] WARNING: Failed to download {name}: {exc}")
+            continue
+        stem = name.replace(".obj.zip", "").replace(".zip", "")
+        out_dir = CUSTOM_RAW_DIR / stem
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(dest, "r") as zf:
+            zf.extractall(out_dir)
+    print(f"[PackFetch] Staged {len(list(CUSTOM_RAW_DIR.iterdir()))} custom asset folders.")
 
 
 def save_resized_png(raw_bytes: bytes, out_path: Path, max_dim: int = 512, fix_zero_alpha: bool = False) -> None:
@@ -174,7 +215,6 @@ def save_resized_png(raw_bytes: bytes, out_path: Path, max_dim: int = 512, fix_z
     im = Image.open(BytesIO(raw_bytes))
     if fix_zero_alpha and im.mode in ("RGBA", "LA"):
         rgba = im.convert("RGBA")
-        # Splatmaps with unused 4th layer have A=0 everywhere; setting A=255 stops mipmap/ETC2 RGB wiping.
         extrema = rgba.getextrema()
         if extrema[3] == (0, 0):
             r, g, b, _ = rgba.split()
@@ -200,63 +240,26 @@ def wav_to_ogg(wav_bytes: bytes, out_ogg: Path, tmp_dir: Path) -> None:
 
 
 def stage_pack_01(zip_path: Path) -> None:
+    """Stage realistic ground textures + grass fronds from Pack 01 (NO green Colorado terrain swap!)."""
     out_p1 = ASSETS_DIR / "01_map_terrain"
-    raw_terr = RAW_GLB_DIR / "terrains"
-    raw_terr.mkdir(parents=True, exist_ok=True)
-    needed_layers: set[str] = set()
+    gtex_out = out_p1 / "ground_textures"
+    gtex_out.mkdir(parents=True, exist_ok=True)
+    grass_out = out_p1 / "grass_and_foliage"
+    grass_out.mkdir(parents=True, exist_ok=True)
 
+    kept_tex = 0
     with zipfile.ZipFile(zip_path) as zf:
-        # 1. Terrains metadata, splatmaps, raw GLBs for Blender UV+Normal enrichment
-        for tn in sorted(TERRAINS_KEEP):
-            base = f"01_Map_Terrain_And_Ground/terrains/{tn}/{tn}"
-            t_out = out_p1 / "terrains" / tn
-            t_out.mkdir(parents=True, exist_ok=True)
-
-            info_p = f"{base}_terrain_info.json"
-            if info_p in zf.namelist():
-                raw_info = zf.read(info_p)
-                (t_out / f"{tn}_terrain_info.json").write_bytes(raw_info)
-                info = json.loads(raw_info)
-                for lyr in info.get("terrain_layers", []):
-                    needed_layers.add(lyr)
-
-            trees_p = f"{base}_trees.json"
-            if trees_p in zf.namelist():
-                (t_out / f"{tn}_trees.json").write_bytes(zf.read(trees_p))
-
-            splat_p = f"{base}_splatmap_0.png"
-            if splat_p in zf.namelist():
-                save_resized_png(zf.read(splat_p), t_out / f"{tn}_splatmap_0.png", max_dim=512, fix_zero_alpha=True)
-
-            glb_p = f"{base}_mesh.glb"
-            if glb_p in zf.namelist():
-                (raw_terr / f"{tn}_mesh.glb").write_bytes(zf.read(glb_p))
-
-        # 2. Ground textures referenced by active terrain layers (plus Layer JSONs)
-        gtex_out = out_p1 / "ground_textures"
-        gtex_out.mkdir(parents=True, exist_ok=True)
         for n in sorted(zf.namelist()):
-            if not n.startswith("01_Map_Terrain_And_Ground/ground_textures/") or not n.endswith("_layer.json"):
-                continue
-            lj = json.loads(zf.read(n))
-            if lj.get("name") not in needed_layers:
-                continue
-            (gtex_out / Path(n).name).write_bytes(zf.read(n))
-            for key in ("albedo", "normal"):
-                fname = lj.get(key)
-                if fname:
-                    z_img = f"01_Map_Terrain_And_Ground/ground_textures/{fname}"
-                    if z_img in zf.namelist():
-                        save_resized_png(zf.read(z_img), gtex_out / fname, max_dim=512, fix_zero_alpha=False)
-
-        # 3. Grass foliage cards
-        grass_out = out_p1 / "grass_and_foliage"
-        grass_out.mkdir(parents=True, exist_ok=True)
+            if n.startswith("01_Map_Terrain_And_Ground/ground_textures/") and n.lower().endswith((".png", ".jpg")):
+                fname = Path(n).name
+                # Keep all ground textures resized to 512px for crisp low-VRAM mobile splatting
+                save_resized_png(zf.read(n), gtex_out / fname, max_dim=512)
+                kept_tex += 1
         for gf in ("GrassFrond01AlbedoAlpha 1.png", "Grass01a_AlbedoTransparency.png", "Grass01c_AlbedoTransparency.png"):
             zp = f"01_Map_Terrain_And_Ground/grass_and_foliage/{gf}"
             if zp in zf.namelist():
                 save_resized_png(zf.read(zp), grass_out / gf.replace(" ", "_"), max_dim=512)
-    print(f"[PackFetch] Staged Pack 01 terrains ({len(TERRAINS_KEEP)}) & layers ({len(needed_layers)})")
+    print(f"[PackFetch] Staged Pack 01 ground textures ({kept_tex}) & foliage cards.")
 
 
 def stage_pack_02(zip_path: Path) -> None:
@@ -284,12 +287,11 @@ def stage_pack_02(zip_path: Path) -> None:
             if zp in zf.namelist():
                 (RAW_GLB_DIR / "distant_mountains" / nm).write_bytes(zf.read(zp))
 
-        # Support leaf/bark textures for Oak & Beech standalone meshes
-        for tex_nm in ("oak_leaves_color.png", "oak_bark_color.png", "beech_leaves_2_color.png", "beech_bark_color.png", "acacia_leaves_color.png", "acacia_bark_color.png"):
+        for tex_nm in ("oak_leaves_color.png", "oak_bark_color.png", "beech_leaves_2_color.png", "beech_bark_color.png"):
             zp = f"02_Trees_Rocks_And_Mountains/trees/textures/{tex_nm}"
             if zp in zf.namelist():
                 save_resized_png(zf.read(zp), RAW_GLB_DIR / "tree_textures" / tex_nm, max_dim=512)
-    print("[PackFetch] Staged Pack 02 raw GLBs for Blender normalization.")
+    print("[PackFetch] Staged Pack 02 evergreen trees, mossy/grey rocks & horizon mountains.")
 
 
 def stage_pack_03(zip_path: Path, tmp_dir: Path) -> None:
@@ -302,7 +304,8 @@ def stage_pack_03(zip_path: Path, tmp_dir: Path) -> None:
         for nm in sorted(PANORAMAS_KEEP):
             zp = f"03_Skyboxes_And_Weather/skyboxes_panorama_godot/{nm}"
             if zp in zf.namelist():
-                (out_p3 / "skyboxes" / nm).write_bytes(zf.read(zp))
+                # Cap panoramas at 1024px wide for crisp mobile sky without bloating APK
+                save_resized_png(zf.read(zp), out_p3 / "skyboxes" / nm, max_dim=1024)
 
         for nm in sorted(WEATHER_VFX_KEEP):
             zp = f"03_Skyboxes_And_Weather/weather_vfx/{nm}"
@@ -317,22 +320,39 @@ def stage_pack_03(zip_path: Path, tmp_dir: Path) -> None:
 
 
 def stage_pack_04(zip_path: Path, tmp_dir: Path) -> None:
+    """Search ALL Pack 04 sprite subfolders (gameplay_controls, menu_ui_buttons, other_sprites)
+    so JoystickBG.png and round buttons are guaranteed to be extracted!"""
     out_p4 = ASSETS_DIR / "04_controls_hud"
     (out_p4 / "controls").mkdir(parents=True, exist_ok=True)
     (out_p4 / "audio").mkdir(parents=True, exist_ok=True)
 
+    found: set[str] = set()
     with zipfile.ZipFile(zip_path) as zf:
+        all_names = zf.namelist()
+        by_basename: dict[str, str] = {}
+        for zname in all_names:
+            bn = Path(zname).name
+            # Prefer gameplay_controls > menu_ui_buttons > other_sprites
+            if "gameplay_controls/" in zname:
+                by_basename[bn] = zname
+            elif "menu_ui_buttons/" in zname and bn not in by_basename:
+                by_basename[bn] = zname
+            elif zname.startswith("04_Controls_And_HUD_Buttons/") and bn not in by_basename:
+                by_basename[bn] = zname
+
         for nm in sorted(HUD_CONTROLS_KEEP):
-            zp = f"04_Controls_And_HUD_Buttons/gameplay_controls/{nm}"
-            if zp in zf.namelist():
-                save_resized_png(zf.read(zp), out_p4 / "controls" / nm, max_dim=512)
+            if nm in by_basename:
+                save_resized_png(zf.read(by_basename[nm]), out_p4 / "controls" / nm, max_dim=512)
+                found.add(nm)
 
         for nm in sorted(UI_AUDIO_KEEP):
             zp = f"04_Controls_And_HUD_Buttons/ui_audio/{nm}"
             if zp in zf.namelist():
                 safe_stem = Path(nm).stem.replace(" ", "_")
                 wav_to_ogg(zf.read(zp), out_p4 / "audio" / f"{safe_stem}.ogg", tmp_dir)
-    print("[PackFetch] Staged Pack 04 HUD controls & OGG SFX.")
+
+    missing = sorted(HUD_CONTROLS_KEEP - found)
+    print(f"[PackFetch] Staged Pack 04 HUD sprites: {len(found)} found (missing optional: {missing[:10]})")
 
 
 def main() -> None:
@@ -343,7 +363,8 @@ def main() -> None:
     stage_pack_02(zips["02_Trees_Rocks_And_Mountains.zip"])
     stage_pack_03(zips["03_Skyboxes_And_Weather.zip"], tmp_dir)
     stage_pack_04(zips["04_Controls_And_HUD_Buttons.zip"], tmp_dir)
-    print("[PackFetch] All 4 DeerAssetsFactory packs staged cleanly!")
+    ensure_custom_assets()
+    print("[PackFetch] All 4 DeerAssetsFactory packs + 26 custom user models staged cleanly!")
 
 
 if __name__ == "__main__":

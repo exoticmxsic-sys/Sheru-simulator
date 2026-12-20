@@ -5,25 +5,41 @@ const WorldMapData := preload("res://scripts/world_map_data.gd")
 signal stats_changed
 signal status_message(msg: String)
 signal zone_changed(zone_name: String)
-signal biome_changed(biome_idx: int)
-signal weather_changed(weather_idx: int)
+signal weather_changed(weather_name: String)
 signal ui_sfx(sfx_key: String)
 signal footstep_triggered(sprinting: bool)
 signal map_toggled(is_open: bool)
+signal story_requested
 signal waypoint_changed(xz: Vector2, label: String)
 signal zone_discovered(zone_id: String, zone_name: String)
 
-const BIOME_NAMES: PackedStringArray = [
-	"Colorado Forest",
-	"Alaska Snow",
-	"Arizona Canyon",
+const WEATHER_NAMES: PackedStringArray = [
+	"Overcast Mist",
+	"Rain Storm",
+	"Clearing Fog",
+	"Golden Sunset",
+	"Dusk Mist",
 ]
 
-const WEATHER_NAMES: PackedStringArray = [
-	"Clear Sky",
-	"Rain Storm",
-	"Snowfall",
-	"Sunset Fog",
+# Sequential inspection tour covering all 10 Zones + major Surface Landmarks
+const TOUR_SPOTS: Array = [
+	{"kind": "zone", "id": "Z1", "label": "Z1 Start Tunnel"},
+	{"kind": "landmark", "grid": Vector2(3.48, 8.05), "label": "Crashed Helicopter"},
+	{"kind": "landmark", "grid": Vector2(1.75, 8.65), "label": "Swamp Marsh"},
+	{"kind": "zone", "id": "Z3", "label": "Z3 Flooded Cavern"},
+	{"kind": "landmark", "grid": Vector2(2.68, 6.22), "label": "Logging Village"},
+	{"kind": "zone", "id": "Z4", "label": "Z4 Temple Ruins"},
+	{"kind": "zone", "id": "Z2", "label": "Z2 Mega Subway Hub"},
+	{"kind": "landmark", "grid": Vector2(3.38, 4.45), "label": "Ruined Rail Bridge"},
+	{"kind": "zone", "id": "Z9", "label": "Z9 Root Maze"},
+	{"kind": "zone", "id": "Z8", "label": "Z8 Crystal Cave"},
+	{"kind": "landmark", "grid": Vector2(1.52, 2.38), "label": "NW Waterfall"},
+	{"kind": "landmark", "grid": Vector2(5.22, 3.45), "label": "Ranger Outpost"},
+	{"kind": "landmark", "grid": Vector2(6.48, 4.42), "label": "Watchtower"},
+	{"kind": "zone", "id": "Z7", "label": "Z7 Chemical Vault"},
+	{"kind": "zone", "id": "Z5", "label": "Z5 Military Bunker"},
+	{"kind": "zone", "id": "Z6", "label": "Z6 Mining Quarry"},
+	{"kind": "zone", "id": "Z10", "label": "Z10 Rescue Hill"},
 ]
 
 var health: float = 100.0
@@ -50,11 +66,13 @@ var active_waypoint_name: String = "Z2: Central Mega Subway Hub"
 var last_campfire_name: String = "Crash Site Campfire"
 var last_campfire_pos: Vector3 = Vector3.ZERO
 
-var current_biome: int = 0
 var current_weather: int = 0
+var current_weather_name: String = "Overcast Mist"
 var wind_angle: float = 0.65
 var inside_tunnel: bool = false
 var map_open: bool = false
+var story_open: bool = false
+var tour_index: int = 0
 
 var virtual_move: Vector2 = Vector2.ZERO
 var look_delta: Vector2 = Vector2.ZERO
@@ -92,12 +110,21 @@ func set_grid_cell(cell: String) -> void:
 		emit_signal("stats_changed")
 
 
+func set_auto_weather(idx: int, label: String) -> void:
+	if current_weather != idx or current_weather_name != label:
+		current_weather = idx
+		current_weather_name = label
+		wind_angle = fmod(wind_angle + 0.85, TAU)
+		emit_signal("weather_changed", label)
+		emit_signal("stats_changed")
+
+
 func set_waypoint(xz: Vector2, label: String) -> void:
 	active_waypoint_xz = xz
 	active_waypoint_name = label
 	emit_signal("ui_sfx", "beep")
 	emit_signal("waypoint_changed", xz, label)
-	emit_signal("status_message", "Waypoint Set: " + label)
+	emit_signal("status_message", "Waypoint: " + label)
 
 
 func toggle_map(force_state: int = -1) -> void:
@@ -112,20 +139,28 @@ func toggle_map(force_state: int = -1) -> void:
 	emit_signal("map_toggled", map_open)
 
 
-func cycle_biome() -> void:
-	current_biome = (current_biome + 1) % BIOME_NAMES.size()
-	emit_signal("ui_sfx", "swoosh")
-	emit_signal("biome_changed", current_biome)
-	emit_signal("status_message", "Biome: " + BIOME_NAMES[current_biome])
-	emit_signal("stats_changed")
-
-
-func cycle_weather() -> void:
-	current_weather = (current_weather + 1) % WEATHER_NAMES.size()
-	wind_angle = fmod(wind_angle + 1.1, TAU)
+func request_story_replay() -> void:
+	virtual_move = Vector2.ZERO
+	look_delta = Vector2.ZERO
 	emit_signal("ui_sfx", "beep")
-	emit_signal("weather_changed", current_weather)
-	emit_signal("status_message", "Weather: " + WEATHER_NAMES[current_weather])
+	emit_signal("story_requested")
+
+
+func cycle_next_tour_spot() -> void:
+	tour_index = (tour_index + 1) % TOUR_SPOTS.size()
+	var spot: Dictionary = TOUR_SPOTS[tour_index]
+	emit_signal("ui_sfx", "swoosh")
+	var label: String = str(spot["label"])
+	if str(spot["kind"]) == "zone":
+		var zid: String = str(spot["id"])
+		if _world_ref and _world_ref.has_method("move_player_to_zone_surface"):
+			_world_ref.move_player_to_zone_surface(zid)
+	else:
+		var g: Vector2 = spot["grid"]
+		var xz: Vector2 = WorldMapData.grid_to_xz(g.x, g.y)
+		if _world_ref and _world_ref.has_method("move_player_to_surface_xz"):
+			_world_ref.move_player_to_surface_xz(xz, label)
+	emit_signal("status_message", "Spot %d/%d: %s" % [tour_index + 1, TOUR_SPOTS.size(), label])
 	emit_signal("stats_changed")
 
 
@@ -178,7 +213,7 @@ func complete_extraction() -> void:
 	mission_complete = true
 	bunker_powered = true
 	emit_signal("ui_sfx", "success")
-	emit_signal("status_message", "RESCUE CHOPPER DISPATCHED! All 3 Fuses Online — You Escaped The Endless Tunnels!")
+	emit_signal("status_message", "RESCUE CHOPPER DISPATCHED! All 3 Fuses Online — You Escaped!")
 	emit_signal("stats_changed")
 
 

@@ -131,10 +131,10 @@ def synth_wood_plank(size: int = SIZE) -> tuple[np.ndarray, float, float]:
 
 def synth_jungle_earth(size: int = SIZE) -> tuple[np.ndarray, float, float]:
     n = _fbm(size, 606, [(8, 0.5), (24, 0.3), (72, 0.2)])
-    moss = np.clip((n - 0.48) * 3.0, 0.0, 1.0)
-    r = 76 + n * 44 - moss * 34
-    g = 62 + n * 38 + moss * 36
-    b = 42 + n * 24 - moss * 18
+    damp = np.clip((n - 0.52) * 2.4, 0.0, 1.0)
+    r = 72 + n * 42 - damp * 14
+    g = 62 + n * 35 - damp * 6
+    b = 46 + n * 25 - damp * 10
     return np.clip(np.stack([r, g, b], axis=-1), 0, 255).astype(np.uint8), 3.8, 0.90
 
 

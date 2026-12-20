@@ -1,33 +1,40 @@
 #!/usr/bin/env python3
-"""Headless Blender 4.2 asset factory & cleanup pipeline for Servier Game (KABIR).
+"""Headless Blender 4.2 AAA Mobile asset pipeline for Servier Tunnel Survival (v0.3.0).
 
 Run via:
-  blender --background --python tools/blender_process_assets.py
+  blender --background --python-exit-code 1 --python tools/blender_process_assets.py
 
-Responsibilities:
-1. Build starter high-detail PBR + rigged GLB kit (`game/assets_generated/starter/`).
-2. Auto-convert every recovered asset in `assets_raw/*` (`.obj`, `.fbx`, `.glb`, `.gltf`):
-   - Scale normalization + bottom-snap to Y=0 (Godot units)
-   - Normals consistency + Smart UV Project when UVs are absent
-   - Automatic PBR Material binding (Base Color + Normal Map + Roughness Map)
-   - Automatic `-col` collision generation for `map_environment` & `tunnels_maze`
-   - Humanoid / creature auto-rigging for unrigged `characters_creatures`
+Builds:
+1. Starter tunnel/rail/prop kit (`game/assets_generated/starter/`).
+2. Unified 2km x 2km sculpted terrain GLB (`game/assets_generated/terrain/servier_2km_terrain.glb`).
+3. ALL 26 unique user-uploaded 3D assets (`game/assets_generated/custom/`):
+   - Mobile decimation (cuts 200k-1M raw tris down to 2k-15k crisp tris!)
+   - Splits 4 compound pair assets cleanly via 2-cluster centroid split
+   - Hooks diffuse/normal/roughness/metallic/emissive PNGs directly into Principled BSDF
+   - Binds PBR presets to untextured OBJs
+   - Auto-rigs real Kabir (`kabir.glb`) with smooth top-2 blended skeleton weights
+4. Crisp wood/PBR placeholder stand-ins (`game/assets_generated/placeholders/`) for missing checklist items.
+5. Pack 02 evergreen trees, rocks & horizon mountains (`game/assets/02_trees_rocks_mountains/`).
 """
 
 from __future__ import annotations
 
+import json
 import math
+import os
 import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Euler, Matrix, Vector
+from mathutils import Euler, Vector
 
 ROOT = Path(__file__).resolve().parent.parent
 TEX_DIR = ROOT / "game" / "assets_generated" / "textures"
 STARTER_DIR = ROOT / "game" / "assets_generated" / "starter"
 CUSTOM_DIR = ROOT / "game" / "assets_generated" / "custom"
-RAW_DIR = ROOT / "assets_raw"
+PH_DIR = ROOT / "game" / "assets_generated" / "placeholders"
+TERRAIN_DIR = ROOT / "game" / "assets_generated" / "terrain"
+CUSTOM_RAW_DIR = Path(os.environ.get("CUSTOM_RAW_DIR", "/tmp/custom_raw_assets"))
 
 MAT_CACHE: dict[str, bpy.types.Material] = {}
 
@@ -37,8 +44,8 @@ def reset_scene() -> None:
     MAT_CACHE.clear()
 
 
-def ensure_pbr_material(name: str, preset_stem: str, metallic: float = 0.05, rough_bias: float = 1.0, uv_scale: float = 1.0, emission_rgb=None, emission_strength: float = 0.0) -> bpy.types.Material:
-    key = f"{name}:{preset_stem}:{metallic}:{uv_scale}:{emission_strength}"
+def ensure_pbr_material(name: str, preset_stem: str, metallic: float = 0.05, rough_bias: float = 1.0, uv_scale: float = 1.0, tint=None, emission_rgb=None, emission_strength: float = 0.0) -> bpy.types.Material:
+    key = f"{name}:{preset_stem}:{metallic}:{uv_scale}:{tint}:{emission_strength}"
     if key in MAT_CACHE:
         return MAT_CACHE[key]
 
@@ -72,7 +79,20 @@ def ensure_pbr_material(name: str, preset_stem: str, metallic: float = 0.05, rou
         tex_a = nodes.new("ShaderNodeTexImage")
         tex_a.image = img_a
         links.new(mapping.outputs["Vector"], tex_a.inputs["Vector"])
-        links.new(tex_a.outputs["Color"], bsdf.inputs["Base Color"])
+        if tint is not None:
+            mix = nodes.new("ShaderNodeMix")
+            mix.data_type = "RGBA"
+            mix.blend_type = "MULTIPLY"
+            mix.inputs["Factor"].default_value = 1.0
+            rgba_in = [s for s in mix.inputs if s.type == "RGBA"]
+            rgba_out = [s for s in mix.outputs if s.type == "RGBA"]
+            rgba_in[1].default_value = (*tint, 1.0)
+            links.new(tex_a.outputs["Color"], rgba_in[0])
+            links.new(rgba_out[0], bsdf.inputs["Base Color"])
+        else:
+            links.new(tex_a.outputs["Color"], bsdf.inputs["Base Color"])
+    elif tint is not None:
+        bsdf.inputs["Base Color"].default_value = (*tint, 1.0)
 
     if r_p.exists():
         img_r = bpy.data.images.load(str(r_p), check_existing=True)
@@ -120,19 +140,97 @@ def solid_pbr_mat(name: str, rgba: tuple[float, float, float, float], metallic: 
     return mat
 
 
-def ensure_uv_and_normals(obj: bpy.types.Object) -> None:
+def make_image_pbr_mat(name: str, folder: Path, emission_strength: float = 3.5) -> bpy.types.Material | None:
+    diff = folder / "texture_diffuse.png"
+    if not diff.exists():
+        return None
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nodes = nt.nodes
+    links = nt.links
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+
+    img_d = bpy.data.images.load(str(diff), check_existing=True)
+    td = nodes.new("ShaderNodeTexImage")
+    td.image = img_d
+    links.new(td.outputs["Color"], bsdf.inputs["Base Color"])
+
+    norm_p = folder / "texture_normal.png"
+    if norm_p.exists():
+        img_n = bpy.data.images.load(str(norm_p), check_existing=True)
+        img_n.colorspace_settings.name = "Non-Color"
+        tn = nodes.new("ShaderNodeTexImage")
+        tn.image = img_n
+        nm = nodes.new("ShaderNodeNormalMap")
+        nm.inputs["Strength"].default_value = 0.9
+        links.new(tn.outputs["Color"], nm.inputs["Color"])
+        links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+
+    rough_p = folder / "texture_roughness.png"
+    if rough_p.exists():
+        img_r = bpy.data.images.load(str(rough_p), check_existing=True)
+        img_r.colorspace_settings.name = "Non-Color"
+        tr = nodes.new("ShaderNodeTexImage")
+        tr.image = img_r
+        links.new(tr.outputs["Color"], bsdf.inputs["Roughness"])
+    else:
+        bsdf.inputs["Roughness"].default_value = 0.72
+
+    met_p = folder / "texture_metallic.png"
+    if met_p.exists():
+        img_m = bpy.data.images.load(str(met_p), check_existing=True)
+        img_m.colorspace_settings.name = "Non-Color"
+        tm = nodes.new("ShaderNodeTexImage")
+        tm.image = img_m
+        links.new(tm.outputs["Color"], bsdf.inputs["Metallic"])
+
+    em_p = folder / "texture_emissive.png"
+    if em_p.exists():
+        img_e = bpy.data.images.load(str(em_p), check_existing=True)
+        te = nodes.new("ShaderNodeTexImage")
+        te.image = img_e
+        links.new(te.outputs["Color"], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = emission_strength
+
+    return mat
+
+
+def decimate_obj(ob: bpy.types.Object, target_faces: int) -> None:
+    if ob.type != "MESH" or target_faces <= 0:
+        return
+    cur = len(ob.data.polygons)
+    if cur <= target_faces:
+        return
+    ratio = max(0.015, min(0.95, float(target_faces) / float(cur)))
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.select_all(action="DESELECT")
+    ob.select_set(True)
+    mod = ob.modifiers.new(name="MobileDecim", type="DECIMATE")
+    mod.decimate_type = "COLLAPSE"
+    mod.ratio = ratio
+    mod.use_collapse_triangulate = True
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    print(f"  [Decim] {ob.name}: {cur} -> {len(ob.data.polygons)} faces (ratio={ratio:.3f})")
+
+
+def ensure_uv_and_normals(obj: bpy.types.Object, smooth: bool = False, smart_uv: bool = True) -> None:
     if obj.type != "MESH" or len(obj.data.polygons) == 0:
         return
+    bpy.ops.object.select_all(action="DESELECT")
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.mesh.normals_make_consistent(inside=False)
-    if not obj.data.uv_layers:
+    if smart_uv and not obj.data.uv_layers:
         bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=0.02)
     bpy.ops.object.mode_set(mode="OBJECT")
     for p in obj.data.polygons:
-        p.use_smooth = False
+        p.use_smooth = smooth
 
 
 def export_glb_selection(objs: list[bpy.types.Object], out_path: Path) -> None:
@@ -153,367 +251,756 @@ def export_glb_selection(objs: list[bpy.types.Object], out_path: Path) -> None:
         export_normals=True,
         export_materials="EXPORT",
         export_yup=True,
+        export_image_format="AUTO",
     )
     print(f"[Blender] Exported {out_path.relative_to(ROOT)} ({out_path.stat().st_size:,} B)")
 
 
-def _add_box(name: str, loc: tuple[float, float, float], size: tuple[float, float, float], mat: bpy.types.Material) -> bpy.types.Object:
-    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc)
+def _add_box(name: str, loc: tuple[float, float, float], size: tuple[float, float, float], mat: bpy.types.Material, rot=(0.0, 0.0, 0.0)) -> bpy.types.Object:
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
     ob = bpy.context.active_object
     ob.name = name
     ob.scale = size
     bpy.ops.object.transform_apply(scale=True)
     ob.data.materials.append(mat)
-    ensure_uv_and_normals(ob)
+    ensure_uv_and_normals(ob, smooth=False)
     return ob
 
 
-def _add_cyl(name: str, loc: tuple[float, float, float], r: float, depth: float, mat: bpy.types.Material, rot=(0.0, 0.0, 0.0), verts: int = 16) -> bpy.types.Object:
+def _add_cyl(name: str, loc: tuple[float, float, float], r: float, depth: float, mat: bpy.types.Material, rot=(0.0, 0.0, 0.0), verts: int = 12) -> bpy.types.Object:
     bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=r, depth=depth, location=loc, rotation=rot)
     ob = bpy.context.active_object
     ob.name = name
     ob.data.materials.append(mat)
-    ensure_uv_and_normals(ob)
+    ensure_uv_and_normals(ob, smooth=False)
     return ob
 
 
+def _add_cone(name: str, loc: tuple[float, float, float], r1: float, r2: float, depth: float, mat: bpy.types.Material, rot=(0.0, 0.0, 0.0), verts: int = 6) -> bpy.types.Object:
+    bpy.ops.mesh.primitive_cone_add(vertices=verts, radius1=r1, radius2=r2, depth=depth, location=loc, rotation=rot)
+    ob = bpy.context.active_object
+    ob.name = name
+    ob.data.materials.append(mat)
+    ensure_uv_and_normals(ob, smooth=False)
+    return ob
+
+
+def _bounds(objs: list[bpy.types.Object]) -> tuple[Vector, Vector]:
+    xs, ys, zs = [], [], []
+    for o in objs:
+        for c in o.bound_box:
+            wc = o.matrix_world @ Vector(c)
+            xs.append(wc.x)
+            ys.append(wc.y)
+            zs.append(wc.z)
+    return Vector((min(xs), min(ys), min(zs))), Vector((max(xs), max(ys), max(zs)))
+
+
+def _normalize_to_origin(objs: list[bpy.types.Object], target_dim: float, axis: str = "h", rot_deg=(0.0, 0.0, 0.0), sink: float = 0.0) -> tuple[Vector, Vector]:
+    if rot_deg != (0.0, 0.0, 0.0):
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+            o.rotation_euler = Euler((math.radians(rot_deg[0]), math.radians(rot_deg[1]), math.radians(rot_deg[2])), "XYZ")
+        bpy.context.view_layer.objects.active = objs[0]
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+
+    bmin, bmax = _bounds(objs)
+    sz = bmax - bmin
+    if axis == "h":
+        ref = max(1e-4, sz.z)
+    elif axis == "max_xy":
+        ref = max(1e-4, max(sz.x, sz.y))
+    elif axis == "x":
+        ref = max(1e-4, sz.x)
+    elif axis == "y":
+        ref = max(1e-4, sz.y)
+    else:
+        ref = max(1e-4, max(sz.x, sz.y, sz.z))
+    sf = target_dim / ref
+    cx = 0.5 * (bmin.x + bmax.x)
+    cy = 0.5 * (bmin.y + bmax.y)
+    for o in objs:
+        o.scale = (o.scale.x * sf, o.scale.y * sf, o.scale.z * sf)
+        o.location = (
+            (o.location.x - cx) * sf,
+            (o.location.y - cy) * sf,
+            (o.location.z - bmin.z) * sf - sink,
+        )
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return _bounds(objs)
+
+
+def split_into_two_clusters(ob: bpy.types.Object, split_axis: int = 0) -> tuple[bpy.types.Object, bpy.types.Object]:
+    """Separate loose mesh islands and group them cleanly into 2 cohesive objects along split_axis (0=X,1=Y,2=Z)."""
+    base_name = ob.name
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.separate(type="LOOSE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    parts = [o for o in bpy.context.selected_objects if o.type == "MESH"]
+    if len(parts) < 2:
+        bpy.ops.object.select_all(action="DESELECT")
+        return ob, ob
+
+    info = []
+    for p in parts:
+        bmin, bmax = _bounds([p])
+        ctr = (bmin + bmax) * 0.5
+        info.append((p, ctr[split_axis], max(1, len(p.data.vertices))))
+    vals = [x[1] for x in info]
+    c0, c1 = min(vals), max(vals)
+    for _ in range(10):
+        g0 = [x for x in info if abs(x[1] - c0) <= abs(x[1] - c1)]
+        g1 = [x for x in info if abs(x[1] - c0) > abs(x[1] - c1)]
+        if g0:
+            c0 = sum(x[1] * x[2] for x in g0) / sum(x[2] for x in g0)
+        if g1:
+            c1 = sum(x[1] * x[2] for x in g1) / sum(x[2] for x in g1)
+    grp_a = [x[0] for x in info if abs(x[1] - c0) <= abs(x[1] - c1)]
+    grp_b = [x[0] for x in info if abs(x[1] - c0) > abs(x[1] - c1)]
+    if not grp_a or not grp_b:
+        info.sort(key=lambda x: x[1])
+        mid = len(info) // 2
+        grp_a = [x[0] for x in info[:mid]]
+        grp_b = [x[0] for x in info[mid:]]
+
+    def join_group(grp: list[bpy.types.Object], nm: str) -> bpy.types.Object:
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in grp:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = grp[0]
+        if len(grp) > 1:
+            bpy.ops.object.join()
+        res = bpy.context.active_object
+        res.name = nm
+        return res
+
+    oa = join_group(grp_a, f"{base_name}_A")
+    ob2 = join_group(grp_b, f"{base_name}_B")
+    return oa, ob2
+
+
+def build_unified_terrain_glb() -> None:
+    hm_path = TERRAIN_DIR / "servier_2km_heightmap.json"
+    if not hm_path.exists():
+        print("[Blender] WARNING: servier_2km_heightmap.json not found — skipping unified terrain GLB!")
+        return
+    data = json.loads(hm_path.read_text(encoding="utf-8"))
+    ws = float(data["world_size"])
+    res = int(data["resolution"])
+    heights = data["heights"]
+
+    reset_scene()
+    verts = []
+    faces = []
+    for iz in range(res):
+        wz = (iz / float(res - 1)) * ws
+        for ix in range(res):
+            wx = (ix / float(res - 1)) * ws
+            wy = float(heights[iz * res + ix])
+            # Blender Z-up -> Godot Y-up (glTF maps (x, y_b, z_b) -> (x, z_b, -y_b))
+            verts.append((wx, -wz, wy))
+
+    for iz in range(res - 1):
+        for ix in range(res - 1):
+            i00 = iz * res + ix
+            i10 = iz * res + ix + 1
+            i01 = (iz + 1) * res + ix
+            i11 = (iz + 1) * res + ix + 1
+            # CCW for +Z UP normal
+            faces.append((i00, i01, i11))
+            faces.append((i00, i11, i10))
+
+    mesh = bpy.data.meshes.new("ServierUnified2km")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+
+    uv_layer = mesh.uv_layers.new(name="UVMap").data
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+        for li in poly.loop_indices:
+            co = mesh.vertices[mesh.loops[li].vertex_index].co
+            u = co.x / ws
+            v = 1.0 - ((-co.y) / ws)
+            uv_layer[li].uv = (u, v)
+
+    ob = bpy.data.objects.new("ServierUnified2km", mesh)
+    bpy.context.collection.objects.link(ob)
+    mat = solid_pbr_mat("TerrainBase", (0.32, 0.29, 0.24, 1.0), metallic=0.0, roughness=0.92)
+    ob.data.materials.append(mat)
+    export_glb_selection([ob], TERRAIN_DIR / "servier_2km_terrain.glb")
+
+
 def build_starter_kit() -> None:
-    """Build modular Starter PBR & Rigged GLBs matching the survival tunnel concept sheets."""
     STARTER_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 1. Modular Brick Arch Tunnel Segment (8m long, 5.2m wide, 4.4m tall, hollow interior + `-col` collider)
+    # 1. Modular Brick Arch Tunnel Segment
     reset_scene()
-    m_brick = ensure_pbr_material("BrickTunnel", "brick_tunnel", metallic=0.0, rough_bias=1.0, uv_scale=2.0)
+    m_brick = ensure_pbr_material("BrickTunnel", "brick_tunnel", metallic=0.0, uv_scale=2.0)
     m_conc = ensure_pbr_material("ConcreteFloor", "concrete_tunnel", metallic=0.0, rough_bias=0.95, uv_scale=2.0)
-    m_wood = ensure_pbr_material("TimberBrace", "wood_plank", metallic=0.0, rough_bias=1.0, uv_scale=1.5)
+    m_wood = ensure_pbr_material("TimberBrace", "wood_plank", metallic=0.0, uv_scale=1.5)
     m_rust = ensure_pbr_material("PipeRust", "rust_metal", metallic=0.82, rough_bias=0.7, uv_scale=1.5)
-
-    parts = []
-    # Floor slab (-0.25..0 Z in Blender -> Godot Y)
-    parts.append(_add_box("TunnelFloor-col", (0.0, 0.0, -0.15), (5.4, 8.0, 0.30), m_conc))
-    # Arch ring built from 11 thick segments around semi-cylinder + lower straight walls
-    wall_h = 2.1
-    parts.append(_add_box("WallLeft-col", (-2.65, 0.0, wall_h * 0.5), (0.45, 8.0, wall_h), m_brick))
-    parts.append(_add_box("WallRight-col", (2.65, 0.0, wall_h * 0.5), (0.45, 8.0, wall_h), m_brick))
+    parts = [
+        _add_box("TunnelFloor-col", (0.0, 0.0, -0.15), (5.4, 8.0, 0.30), m_conc),
+        _add_box("WallLeft-col", (-2.65, 0.0, 1.05), (0.45, 8.0, 2.1), m_brick),
+        _add_box("WallRight-col", (2.65, 0.0, 1.05), (0.45, 8.0, 2.1), m_brick),
+    ]
     n_arch = 11
     rx, rz = 2.65, 2.25
     for i in range(n_arch):
         ang = math.pi * (i + 0.5) / n_arch
         cx = -rx * math.cos(ang)
-        cz = wall_h + rz * math.sin(ang)
+        cz = 2.1 + rz * math.sin(ang)
         tilt = (math.pi * 0.5) - ang
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(cx, 0.0, cz), rotation=(0.0, -tilt, 0.0))
-        seg = bpy.context.active_object
-        seg.name = f"ArchSeg_{i}-col"
-        seg.scale = (0.45, 8.0, (math.pi * rx / n_arch) * 1.16)
-        bpy.ops.object.transform_apply(scale=True)
-        seg.data.materials.append(m_brick)
-        ensure_uv_and_normals(seg)
-        parts.append(seg)
-
-    # Overhead rusty pipes & timber beam frame
+        parts.append(_add_box(f"ArchSeg_{i}-col", (cx, 0.0, cz), (0.45, 8.0, (math.pi * rx / n_arch) * 1.16), m_brick, rot=(0.0, -tilt, 0.0)))
     for y_frame in (-2.6, 2.6):
         parts.append(_add_box(f"PostL_{y_frame}-col", (-2.28, y_frame, 1.85), (0.22, 0.22, 3.7), m_wood))
         parts.append(_add_box(f"PostR_{y_frame}-col", (2.28, y_frame, 1.85), (0.22, 0.22, 3.7), m_wood))
         parts.append(_add_box(f"Header_{y_frame}-col", (0.0, y_frame, 3.65), (4.8, 0.24, 0.24), m_wood))
     parts.append(_add_cyl("PipeTop1", (1.65, 0.0, 3.45), 0.075, 8.0, m_rust, rot=(math.pi * 0.5, 0.0, 0.0)))
-    parts.append(_add_cyl("PipeTop2", (1.88, 0.0, 3.32), 0.055, 8.0, m_rust, rot=(math.pi * 0.5, 0.0, 0.0)))
     export_glb_selection(parts, STARTER_DIR / "tunnel_brick_arch.glb")
 
     # 2. Railway Track 8m Segment
     reset_scene()
     m_wood = ensure_pbr_material("TieWood", "wood_plank", metallic=0.0, uv_scale=1.0)
     m_rail = ensure_pbr_material("RailSteel", "rust_metal", metallic=0.88, rough_bias=0.5, uv_scale=1.5)
-    parts = []
-    for k in range(13):
-        yy = -3.69 + k * (7.38 / 12.0)
-        parts.append(_add_box(f"Sleeper_{k}", (0.0, yy, 0.045), (2.15, 0.22, 0.09), m_wood))
-    for rx_pos in (-0.72, 0.72):
-        parts.append(_add_box(f"Rail_{rx_pos}", (rx_pos, 0.0, 0.14), (0.11, 8.0, 0.12), m_rail))
+    parts = [_add_box(f"Sleeper_{k}", (0.0, -3.69 + k * (7.38 / 12.0), 0.045), (2.15, 0.22, 0.09), m_wood) for k in range(13)]
+    parts.append(_add_box("RailL", (-0.72, 0.0, 0.14), (0.11, 8.0, 0.12), m_rail))
+    parts.append(_add_box("RailR", (0.72, 0.0, 0.14), (0.11, 8.0, 0.12), m_rail))
     export_glb_selection(parts, STARTER_DIR / "rail_track_8m.glb")
 
-    # 3. Rusty Oil Barrel & Wood Supply Crate
+    # 3. Rusty Barrel, Wood Crate & Bear Trap
     reset_scene()
     m_rust = ensure_pbr_material("BarrelRust", "rust_metal", metallic=0.72, rough_bias=0.85, uv_scale=1.2)
-    b = _add_cyl("RustyBarrel-col", (0.0, 0.0, 0.48), 0.30, 0.96, m_rust, verts=20)
-    r1 = _add_cyl("RimBot", (0.0, 0.0, 0.28), 0.315, 0.04, m_rust, verts=20)
-    r2 = _add_cyl("RimTop", (0.0, 0.0, 0.68), 0.315, 0.04, m_rust, verts=20)
-    export_glb_selection([b, r1, r2], STARTER_DIR / "rusty_barrel.glb")
+    export_glb_selection([
+        _add_cyl("RustyBarrel-col", (0.0, 0.0, 0.48), 0.30, 0.96, m_rust, verts=14),
+        _add_cyl("RimBot", (0.0, 0.0, 0.28), 0.315, 0.04, m_rust, verts=14),
+        _add_cyl("RimTop", (0.0, 0.0, 0.68), 0.315, 0.04, m_rust, verts=14),
+    ], STARTER_DIR / "rusty_barrel.glb")
 
     reset_scene()
     m_wood = ensure_pbr_material("CrateWood", "wood_plank", metallic=0.0, uv_scale=1.0)
-    c_core = _add_box("SupplyCrate-col", (0.0, 0.0, 0.45), (0.90, 0.90, 0.90), m_wood)
-    export_glb_selection([c_core], STARTER_DIR / "wood_crate.glb")
+    export_glb_selection([_add_box("SupplyCrate-col", (0.0, 0.0, 0.45), (0.90, 0.90, 0.90), m_wood)], STARTER_DIR / "wood_crate.glb")
 
-    # 4. Rusty Bear Trap (jaws + pan)
     reset_scene()
     m_iron = ensure_pbr_material("TrapIron", "rust_metal", metallic=0.88, rough_bias=0.72, uv_scale=1.0)
-    parts = [
+    tp = [
         _add_box("BaseFrame", (0.0, 0.0, 0.02), (0.62, 0.08, 0.04), m_iron),
         _add_box("CenterPan", (0.0, 0.0, 0.055), (0.20, 0.20, 0.03), m_iron),
         _add_box("JawLeft", (0.0, 0.22, 0.06), (0.56, 0.05, 0.06), m_iron),
         _add_box("JawRight", (0.0, -0.22, 0.06), (0.56, 0.05, 0.06), m_iron),
     ]
     for sx in (-0.20, -0.10, 0.0, 0.10, 0.20):
-        parts.append(_add_box(f"ToothL_{sx}", (sx, 0.19, 0.11), (0.03, 0.03, 0.07), m_iron))
-        parts.append(_add_box(f"ToothR_{sx}", (sx, -0.19, 0.11), (0.03, 0.03, 0.07), m_iron))
-    export_glb_selection(parts, STARTER_DIR / "bear_trap.glb")
+        tp.append(_add_box(f"ToothL_{sx}", (sx, 0.19, 0.11), (0.03, 0.03, 0.07), m_iron))
+        tp.append(_add_box(f"ToothR_{sx}", (sx, -0.19, 0.11), (0.03, 0.03, 0.07), m_iron))
+    export_glb_selection(tp, STARTER_DIR / "bear_trap.glb")
 
-    # 5. Rigged Hero Character: KABIR (12-bone clean Skeleton3D hierarchy with helmet, headlamp, backpack, survival jacket)
-    reset_scene()
-    m_jacket = ensure_pbr_material("KabirJacket", "fabric_khaki", metallic=0.0, uv_scale=1.4)
-    m_pants = solid_pbr_mat("KabirPants", (0.14, 0.15, 0.12, 1.0), metallic=0.0, roughness=0.85)
-    m_skin = solid_pbr_mat("KabirSkin", (0.62, 0.43, 0.32, 1.0), metallic=0.0, roughness=0.62)
-    m_hair = solid_pbr_mat("KabirBeard", (0.08, 0.06, 0.05, 1.0), metallic=0.0, roughness=0.90)
-    m_helmet = solid_pbr_mat("KabirHelmet", (0.82, 0.80, 0.74, 1.0), metallic=0.1, roughness=0.38)
-    m_lamp = solid_pbr_mat("HeadlampLED", (1.0, 0.96, 0.82, 1.0), metallic=0.2, roughness=0.1, emission=(1.0, 0.94, 0.78, 1.0), em_str=5.5)
-    m_pack = solid_pbr_mat("KabirPack", (0.28, 0.27, 0.20, 1.0), metallic=0.0, roughness=0.88)
-    m_boots = solid_pbr_mat("KabirBoots", (0.18, 0.12, 0.08, 1.0), metallic=0.0, roughness=0.78)
 
+def auto_rig_smooth_humanoid(ob: bpy.types.Object, height: float) -> bpy.types.Object:
+    """Create 9-bone proportional humanoid rig with smooth top-2 inverse-distance bone weights."""
+    h = max(height, 1.0)
     bpy.ops.object.armature_add(enter_editmode=True, location=(0.0, 0.0, 0.0))
     arm_obj = bpy.context.active_object
     arm_obj.name = "KabirRig"
     eb = arm_obj.data.edit_bones
     eb.remove(eb[0])
 
-    def add_bone(name, head, tail, parent=None):
-        b = eb.new(name)
-        b.head = Vector(head)
-        b.tail = Vector(tail)
-        if parent:
-            b.parent = eb[parent]
-        return b
-
-    add_bone("Hips", (0, 0, 0.90), (0, 0, 1.06))
-    add_bone("Spine", (0, 0, 1.06), (0, 0, 1.44), "Hips")
-    add_bone("Head", (0, 0, 1.48), (0, 0, 1.76), "Spine")
-    add_bone("ArmL", (-0.23, 0, 1.40), (-0.30, 0, 1.12), "Spine")
-    add_bone("ForeArmL", (-0.30, 0, 1.12), (-0.32, -0.10, 0.86), "ArmL")
-    add_bone("ArmR", (0.23, 0, 1.40), (0.30, 0, 1.12), "Spine")
-    add_bone("ForeArmR", (0.30, 0, 1.12), (0.32, -0.10, 0.86), "ArmR")
-    add_bone("ThighL", (-0.11, 0, 0.88), (-0.12, 0, 0.46), "Hips")
-    add_bone("ShinL", (-0.12, 0, 0.46), (-0.12, 0, 0.06), "ThighL")
-    add_bone("ThighR", (0.11, 0, 0.88), (0.12, 0, 0.46), "Hips")
-    add_bone("ShinR", (0.12, 0, 0.46), (0.12, 0, 0.06), "ThighR")
-    bpy.ops.object.mode_set(mode="OBJECT")
-
-    def attach_mesh(ob: bpy.types.Object, bone_name: str) -> None:
-        ob.parent = arm_obj
-        mod = ob.modifiers.new(name="Armature", type="ARMATURE")
-        mod.object = arm_obj
-        vg = ob.vertex_groups.new(name=bone_name)
-        all_idx = [v.index for v in ob.data.vertices]
-        if all_idx:
-            vg.add(all_idx, 1.0, "REPLACE")
-
-    # In Blender Z-up, -Y is forward (matches Godot -Z forward after Y-up glTF export)
-    attach_mesh(_add_box("Pelvis", (0, 0, 0.92), (0.32, 0.21, 0.16), m_pants), "Hips")
-    attach_mesh(_add_box("TorsoJacket", (0, 0, 1.24), (0.38, 0.23, 0.44), m_jacket), "Spine")
-    attach_mesh(_add_box("Backpack", (0, 0.19, 1.25), (0.30, 0.18, 0.40), m_pack), "Spine")
-    attach_mesh(_add_box("BackpackRoll", (0, 0.20, 1.49), (0.28, 0.12, 0.11), m_jacket), "Spine")
-
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=0.115, location=(0, -0.01, 1.61))
-    head = bpy.context.active_object
-    head.name = "HeadMesh"
-    head.data.materials.append(m_skin)
-    attach_mesh(head, "Head")
-
-    attach_mesh(_add_box("Beard", (0, -0.06, 1.56), (0.14, 0.11, 0.11), m_hair), "Head")
-
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=10, radius=0.138, location=(0, 0.0, 1.66))
-    helmet = bpy.context.active_object
-    helmet.name = "HelmetShell"
-    helmet.scale = (1.0, 1.05, 0.78)
-    bpy.ops.object.transform_apply(scale=True)
-    helmet.data.materials.append(m_helmet)
-    attach_mesh(helmet, "Head")
-
-    attach_mesh(_add_box("HeadlampHousing", (0, -0.14, 1.68), (0.09, 0.04, 0.055), m_pack), "Head")
-    attach_mesh(_add_box("HeadlampLens", (0, -0.165, 1.68), (0.065, 0.015, 0.038), m_lamp), "Head")
-
-    attach_mesh(_add_cyl("UpperArmL", (-0.26, 0, 1.27), 0.058, 0.28, m_jacket, rot=(0, -0.22, 0)), "ArmL")
-    attach_mesh(_add_cyl("LowerArmL", (-0.31, -0.05, 0.99), 0.048, 0.26, m_jacket, rot=(0.35, 0, 0)), "ForeArmL")
-    attach_mesh(_add_cyl("UpperArmR", (0.26, 0, 1.27), 0.058, 0.28, m_jacket, rot=(0, 0.22, 0)), "ArmR")
-    attach_mesh(_add_cyl("LowerArmR", (0.31, -0.05, 0.99), 0.048, 0.26, m_jacket, rot=(0.35, 0, 0)), "ForeArmR")
-
-    attach_mesh(_add_cyl("ThighMeshL", (-0.11, 0, 0.68), 0.075, 0.42, m_pants), "ThighL")
-    attach_mesh(_add_cyl("ShinMeshL", (-0.12, 0, 0.28), 0.062, 0.40, m_pants), "ShinL")
-    attach_mesh(_add_box("BootL", (-0.12, -0.04, 0.055), (0.11, 0.24, 0.11), m_boots), "ShinL")
-
-    attach_mesh(_add_cyl("ThighMeshR", (0.11, 0, 0.68), 0.075, 0.42, m_pants), "ThighR")
-    attach_mesh(_add_cyl("ShinMeshR", (0.12, 0, 0.28), 0.062, 0.40, m_pants), "ShinR")
-    attach_mesh(_add_box("BootR", (0.12, -0.04, 0.055), (0.11, 0.24, 0.11), m_boots), "ShinR")
-
-    export_glb_selection([arm_obj], STARTER_DIR / "kabir_hero.glb")
-
-
-def _pick_preset_for_name(name: str, category: str) -> tuple[str, float]:
-    n = name.lower()
-    if "brick" in n or "catacomb" in n:
-        return "brick_tunnel", 0.0
-    if "concrete" in n or "bunker" in n or "subway" in n or "station" in n:
-        return "concrete_tunnel", 0.05
-    if "rock" in n or "cave" in n or "stalac" in n or "stone" in n or "boulder" in n:
-        return "cavern_rock", 0.0
-    if any(k in n for k in ["barrel", "trap", "rail", "loco", "cart", "cage", "door", "fuse", "electric", "pipe", "fan", "catwalk", "pump", "tank"]):
-        return "rust_metal", 0.78
-    if any(k in n for k in ["wood", "plank", "crate", "bridge", "log", "timber", "torch", "barricade", "fence"]):
-        return "wood_plank", 0.0
-    if any(k in n for k in ["kabir", "jacket", "backpack", "bag"]):
-        return "fabric_khaki", 0.0
-    if category == "tunnels_maze":
-        return "concrete_tunnel", 0.02
-    if category == "map_environment":
-        return "jungle_earth", 0.0
-    if category in ("traps", "props_tools"):
-        return "rust_metal", 0.65
-    return "cavern_rock", 0.0
-
-
-def _auto_rig_humanoid(meshes: list[bpy.types.Object], center_x: float, center_y: float, height: float) -> bpy.types.Object:
-    """Create a 9-bone proportional humanoid Armature and assign smooth vertex-distance weights (never fails on dirty OBJs)."""
-    h = max(height, 1.0)
-    bpy.ops.object.armature_add(enter_editmode=True, location=(center_x, center_y, 0.0))
-    arm_obj = bpy.context.active_object
-    arm_obj.name = "AutoRigHumanoid"
-    eb = arm_obj.data.edit_bones
-    eb.remove(eb[0])
-
     specs = [
-        ("Hips", None, (center_x, center_y, h * 0.48), (center_x, center_y, h * 0.56)),
-        ("Spine", "Hips", (center_x, center_y, h * 0.56), (center_x, center_y, h * 0.79)),
-        ("Head", "Spine", (center_x, center_y, h * 0.80), (center_x, center_y, h * 0.99)),
-        ("ArmL", "Spine", (center_x - h * 0.14, center_y, h * 0.76), (center_x - h * 0.34, center_y, h * 0.52)),
-        ("ArmR", "Spine", (center_x + h * 0.14, center_y, h * 0.76), (center_x + h * 0.34, center_y, h * 0.52)),
-        ("LegL", "Hips", (center_x - h * 0.08, center_y, h * 0.48), (center_x - h * 0.09, center_y, h * 0.02)),
-        ("LegR", "Hips", (center_x + h * 0.08, center_y, h * 0.48), (center_x + h * 0.09, center_y, h * 0.02)),
+        ("Hips", None, (0.0, 0.0, h * 0.49), (0.0, 0.0, h * 0.56)),
+        ("Spine", "Hips", (0.0, 0.0, h * 0.56), (0.0, 0.0, h * 0.80)),
+        ("Head", "Spine", (0.0, 0.0, h * 0.81), (0.0, 0.0, h * 0.99)),
+        ("ArmL", "Spine", (-h * 0.14, 0.0, h * 0.77), (-h * 0.24, 0.0, h * 0.52)),
+        ("ArmR", "Spine", (h * 0.14, 0.0, h * 0.77), (h * 0.24, 0.0, h * 0.52)),
+        ("ThighL", "Hips", (-h * 0.075, 0.0, h * 0.49), (-h * 0.08, 0.0, h * 0.26)),
+        ("ShinL", "ThighL", (-h * 0.08, 0.0, h * 0.26), (-h * 0.08, 0.0, h * 0.02)),
+        ("ThighR", "Hips", (h * 0.075, 0.0, h * 0.49), (h * 0.08, 0.0, h * 0.26)),
+        ("ShinR", "ThighR", (h * 0.08, 0.0, h * 0.26), (h * 0.08, 0.0, h * 0.02)),
     ]
-    bone_segs = {}
-    for bname, p, hd, tl in specs:
+    segs = {}
+    for bname, parent, hd, tl in specs:
         b = eb.new(bname)
         b.head = Vector(hd)
         b.tail = Vector(tl)
-        if p:
-            b.parent = eb[p]
-        bone_segs[bname] = (Vector(hd), Vector(tl))
+        if parent:
+            b.parent = eb[parent]
+        segs[bname] = (Vector(hd), Vector(tl))
     bpy.ops.object.mode_set(mode="OBJECT")
 
-    for ob in meshes:
-        ob.parent = arm_obj
-        mod = ob.modifiers.new(name="Armature", type="ARMATURE")
-        mod.object = arm_obj
-        vgroups = {bn: ob.vertex_groups.new(name=bn) for bn in bone_segs}
-        mw = ob.matrix_world
-        for v in ob.data.vertices:
-            wp = mw @ v.co
-            best_bn = "Spine"
-            best_d = 1e9
-            for bn, (a, b) in bone_segs.items():
-                ab = b - a
-                denom = ab.dot(ab)
-                t = max(0.0, min(1.0, (wp - a).dot(ab) / denom)) if denom > 1e-6 else 0.0
-                d = (wp - (a + ab * t)).length
-                if d < best_d:
-                    best_d = d
-                    best_bn = bn
-            vgroups[best_bn].add([v.index], 1.0, "REPLACE")
+    ob.parent = arm_obj
+    mod = ob.modifiers.new(name="Armature", type="ARMATURE")
+    mod.object = arm_obj
+    vgroups = {bn: ob.vertex_groups.new(name=bn) for bn in segs}
+
+    for v in ob.data.vertices:
+        p = v.co
+        dists = []
+        for bn, (a, b) in segs.items():
+            # Prevent left/right cross-bleeding on legs/arms
+            if bn.endswith("L") and p.x > 0.03:
+                continue
+            if bn.endswith("R") and p.x < -0.03:
+                continue
+            ab = b - a
+            denom = ab.dot(ab)
+            t = max(0.0, min(1.0, (p - a).dot(ab) / denom)) if denom > 1e-6 else 0.0
+            d = (p - (a + ab * t)).length
+            # Keep backpack/torso vertices anchored cleanly to Spine instead of arms
+            if bn in ("ArmL", "ArmR") and abs(p.x) < h * 0.115:
+                d += 0.25
+            if bn == "Head" and p.z < h * 0.78:
+                d += 0.35
+            dists.append((d, bn))
+        dists.sort(key=lambda x: x[0])
+        top = dists[:2]
+        w_vals = [1.0 / ((d + 0.045) ** 2.4) for d, _ in top]
+        w_sum = sum(w_vals)
+        for (_, bn), wv in zip(top, w_vals):
+            vgroups[bn].add([v.index], wv / w_sum, "REPLACE")
     return arm_obj
 
 
-def process_raw_drop_folder() -> None:
-    """Process any user-supplied .obj / .fbx / .glb / .gltf dropped into assets_raw/*."""
-    supported = {".obj", ".fbx", ".glb", ".gltf"}
-    for cat_dir in sorted(RAW_DIR.iterdir()):
-        if not cat_dir.is_dir() or cat_dir.name == "textures_ai":
+def _import_custom_obj(folder: Path) -> bpy.types.Object | None:
+    obj_path = folder / "base.obj"
+    if not obj_path.exists():
+        found = list(folder.glob("*.obj"))
+        if not found:
+            return None
+        obj_path = found[0]
+    bpy.ops.wm.obj_import(filepath=str(obj_path))
+    meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    if not meshes:
+        return None
+    bpy.ops.object.select_all(action="DESELECT")
+    for m in meshes:
+        m.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    ob = bpy.context.active_object
+    ob.name = folder.name
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return ob
+
+
+def _apply_custom_mat(ob: bpy.types.Object, folder: Path, fallback_preset: str, metallic: float = 0.1, tint=None, em_str: float = 3.5) -> None:
+    mat = make_image_pbr_mat(f"Mat_{folder.name}", folder, emission_strength=em_str)
+    if mat is None:
+        mat = ensure_pbr_material(f"Mat_{folder.name}", fallback_preset, metallic=metallic, uv_scale=1.5, tint=tint)
+        ensure_uv_and_normals(ob, smooth=True, smart_uv=True)
+    else:
+        ensure_uv_and_normals(ob, smooth=True, smart_uv=False)
+    ob.data.materials.clear()
+    ob.data.materials.append(mat)
+
+
+def process_custom_user_assets() -> None:
+    if not CUSTOM_RAW_DIR.exists():
+        print("[Blender] No CUSTOM_RAW_DIR found — skipping custom assets.")
+        return
+
+    # Spec: (folder, out_subdir, out_name, target_faces, target_dim, axis, rot_deg, add_col, preset, metallic, tint, em_str)
+    SINGLE_SPECS = [
+        ("camping_tent_lantern", "props_tools", "camping_tent_lantern", 8000, 2.3, "h", (0, 0, 0), True, "fabric_khaki", 0.0, None, 2.5),
+        ("log_cabin", "map_environment", "log_cabin", 13000, 7.6, "h", (0, 0, 0), True, "wood_plank", 0.0, None, 1.0),
+        ("padlock_keys", "props_tools", "padlock_keys", 3000, 0.36, "h", (0, 0, 0), False, "rust_metal", 0.85, None, 0.0),
+        ("tunnel_portal_overgrown", "tunnels_maze", "tunnel_portal_overgrown", 14000, 7.4, "h", (0, 0, 0), True, "cavern_rock", 0.0, None, 0.0),
+        ("cliff_rock_slab", "map_environment", "cliff_rock_slab", 9000, 8.5, "h", (0, 0, 0), True, "cavern_rock", 0.0, None, 0.0),
+        ("stone_rail_bridge", "map_environment", "stone_rail_bridge", 14000, 34.0, "max_xy", (0, 0, 0), True, "cavern_rock", 0.0, None, 0.0),
+        ("rope_bridge", "map_environment", "rope_bridge", 9000, 22.0, "max_xy", (0, 0, 0), True, "wood_plank", 0.0, None, 0.0),
+        ("helipad_pad", "map_environment", "helipad_pad", 10000, 23.0, "max_xy", (0, 0, 0), True, "concrete_tunnel", 0.05, None, 5.2),
+        ("mining_locomotive", "map_environment", "mining_locomotive", 12000, 9.5, "max_xy", (0, 0, 0), True, "rust_metal", 0.72, None, 0.0),
+        ("ore_cart", "props_tools", "ore_cart", 5500, 2.2, "max_xy", (0, 0, 0), True, "rust_metal", 0.78, None, 0.0),
+        ("industrial_steel_gate", "map_environment", "industrial_steel_gate", 7000, 6.4, "x", (0, 0, 0), True, "rust_metal", 0.85, None, 0.0),
+        ("rail_handcar", "props_tools", "rail_handcar", 5500, 2.6, "max_xy", (0, 0, 0), True, "rust_metal", 0.75, None, 0.0),
+        ("shadow_crawler", "characters_creatures", "shadow_crawler", 11000, 1.9, "max_xy", (0, 0, 0), False, "cavern_rock", 0.0, None, 0.0),
+        ("stone_arch_gate", "map_environment", "stone_arch_gate", 14000, 11.5, "h", (0, 0, 0), True, "cavern_rock", 0.08, (0.72, 0.70, 0.66), 0.0),
+        ("rescue_jeep", "map_environment", "rescue_jeep", 12000, 4.7, "max_xy", (0, 0, 0), True, "rust_metal", 0.42, (0.34, 0.39, 0.28), 0.0),
+        ("flare_gun_set", "props_tools", "flare_gun_set", 3000, 0.42, "max_xy", (0, 0, 0), False, "rust_metal", 0.35, (0.86, 0.26, 0.14), 0.0),
+        ("tunnel_excavator", "map_environment", "tunnel_excavator", 13000, 9.8, "max_xy", (0, 0, 0), True, "rust_metal", 0.65, (0.78, 0.56, 0.18), 0.0),
+        ("radio_tower", "map_environment", "radio_tower", 9000, 22.0, "h", (0, 0, 0), True, "rust_metal", 0.85, (0.58, 0.60, 0.62), 0.0),
+        ("wooden_signpost", "props_tools", "wooden_signpost", 3500, 2.7, "h", (0, 0, 0), True, "wood_plank", 0.0, (0.78, 0.68, 0.56), 0.0),
+        ("inflatable_raft", "map_environment", "inflatable_raft", 6500, 4.2, "max_xy", (0, 0, 0), True, "fabric_khaki", 0.0, (0.72, 0.38, 0.18), 0.0),
+        ("ribbed_tunnel_segment", "tunnels_maze", "ribbed_tunnel_segment", 10000, 9.5, "max_xy", (90, 0, 0), True, "concrete_tunnel", 0.22, (0.64, 0.66, 0.68), 0.0),
+    ]
+
+    for folder_nm, sub, out_nm, t_faces, t_dim, axis, rot_d, add_col, preset, met, tint, em_s in SINGLE_SPECS:
+        folder = CUSTOM_RAW_DIR / folder_nm
+        if not folder.exists():
+            print(f"[Blender] Custom missing: {folder_nm}")
             continue
-        category = cat_dir.name
-        for src in sorted(cat_dir.rglob("*")):
-            if not src.is_file() or src.suffix.lower() not in supported:
-                continue
-            reset_scene()
-            ext = src.suffix.lower()
-            if ext == ".obj":
-                bpy.ops.wm.obj_import(filepath=str(src))
-            elif ext == ".fbx":
-                bpy.ops.import_scene.fbx(filepath=str(src))
+        reset_scene()
+        ob = _import_custom_obj(folder)
+        if not ob:
+            continue
+        decimate_obj(ob, t_faces)
+        _normalize_to_origin([ob], t_dim, axis=axis, rot_deg=rot_d, sink=0.04 if add_col and folder_nm != "helipad_pad" else 0.0)
+        _apply_custom_mat(ob, folder, preset, met, tint=tint, em_str=em_s)
+        ob.name = f"{out_nm}-col" if add_col else out_nm
+        export_glb_selection([ob], CUSTOM_DIR / sub / f"{out_nm}.glb")
+
+    # 2. Compound splits (4 pairs -> 8 crisp standalone GLBs!)
+    # a) flashlight_torch_pair
+    f_pair = CUSTOM_RAW_DIR / "flashlight_torch_pair"
+    if f_pair.exists():
+        reset_scene()
+        ob = _import_custom_obj(f_pair)
+        if ob:
+            decimate_obj(ob, 4500)
+            _apply_custom_mat(ob, f_pair, "rust_metal", 0.75)
+            oa, ob2 = split_into_two_clusters(ob, split_axis=0)
+            if oa != ob2:
+                _, am = _bounds([oa])
+                bmin_a, _ = _bounds([oa])
+                _, bm = _bounds([ob2])
+                bmin_b, _ = _bounds([ob2])
+                ha = am.z - bmin_a.z
+                hb = bm.z - bmin_b.z
+                torch_o, flash_o = (oa, ob2) if ha >= hb else (ob2, oa)
+                _normalize_to_origin([flash_o], 0.28, axis="h")
+                flash_o.name = "flashlight"
+                export_glb_selection([flash_o], CUSTOM_DIR / "props_tools" / "flashlight.glb")
+                _normalize_to_origin([torch_o], 0.56, axis="h")
+                torch_o.name = "fire_torch"
+                export_glb_selection([torch_o], CUSTOM_DIR / "props_tools" / "fire_torch.glb")
             else:
-                bpy.ops.import_scene.gltf(filepath=str(src))
+                _normalize_to_origin([ob], 0.48, axis="h")
+                export_glb_selection([ob], CUSTOM_DIR / "props_tools" / "fire_torch.glb")
 
-            meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
-            if not meshes:
-                continue
+    # b) catwalk_stairs_ladder
+    c_pair = CUSTOM_RAW_DIR / "catwalk_stairs_ladder"
+    if c_pair.exists():
+        reset_scene()
+        ob = _import_custom_obj(c_pair)
+        if ob:
+            decimate_obj(ob, 10000)
+            _apply_custom_mat(ob, c_pair, "rust_metal", 0.78)
+            oa, ob2 = split_into_two_clusters(ob, split_axis=0)
+            if oa != ob2:
+                bmin_a, bmax_a = _bounds([oa])
+                bmin_b, bmax_b = _bounds([ob2])
+                wa = (bmax_a.x - bmin_a.x) + (bmax_a.y - bmin_a.y)
+                wb = (bmax_b.x - bmin_b.x) + (bmax_b.y - bmin_b.y)
+                stairs_o, lad_o = (oa, ob2) if wa >= wb else (ob2, oa)
+                _normalize_to_origin([stairs_o], 4.8, axis="h")
+                stairs_o.name = "catwalk_stairs-col"
+                export_glb_selection([stairs_o], CUSTOM_DIR / "map_environment" / "catwalk_stairs.glb")
+                _normalize_to_origin([lad_o], 5.6, axis="h")
+                lad_o.name = "caged_ladder-col"
+                export_glb_selection([lad_o], CUSTOM_DIR / "map_environment" / "caged_ladder.glb")
+            else:
+                _normalize_to_origin([ob], 5.2, axis="h")
+                ob.name = "catwalk_stairs-col"
+                export_glb_selection([ob], CUSTOM_DIR / "map_environment" / "catwalk_stairs.glb")
 
-            # Compute world bounds across imported meshes
-            xs, ys, zs = [], [], []
-            for o in meshes:
-                for c in o.bound_box:
-                    wc = o.matrix_world @ Vector(c)
-                    xs.append(wc.x)
-                    ys.append(wc.y)
-                    zs.append(wc.z)
-            min_z = min(zs)
-            max_z = max(zs)
-            h = max(1e-4, max_z - min_z)
-            cx = 0.5 * (min(xs) + max(xs))
-            cy = 0.5 * (min(ys) + max(ys))
+    # c) airdrop_crate_parachute
+    a_pair = CUSTOM_RAW_DIR / "airdrop_crate_parachute"
+    if a_pair.exists():
+        reset_scene()
+        ob = _import_custom_obj(a_pair)
+        if ob:
+            decimate_obj(ob, 10000)
+            _apply_custom_mat(ob, a_pair, "wood_plank", 0.1)
+            oa, ob2 = split_into_two_clusters(ob, split_axis=1)
+            if oa != ob2:
+                bmin_a, bmax_a = _bounds([oa])
+                bmin_b, bmax_b = _bounds([ob2])
+                ha = bmax_a.z - bmin_a.z
+                hb = bmax_b.z - bmin_b.z
+                crate_o, chute_o = (oa, ob2) if ha >= hb else (ob2, oa)
+                _normalize_to_origin([crate_o], 1.45, axis="h")
+                crate_o.name = "airdrop_crate-col"
+                export_glb_selection([crate_o], CUSTOM_DIR / "props_tools" / "airdrop_crate.glb")
+                _normalize_to_origin([chute_o], 4.2, axis="max_xy")
+                chute_o.name = "parachute"
+                export_glb_selection([chute_o], CUSTOM_DIR / "props_tools" / "parachute.glb")
+            else:
+                _normalize_to_origin([ob], 2.0, axis="h")
+                ob.name = "airdrop_crate-col"
+                export_glb_selection([ob], CUSTOM_DIR / "props_tools" / "airdrop_crate.glb")
 
-            # Normalize units if absurdly huge (>200m for non-map) or millimeter-tiny (<0.15m for humanoid/tunnel)
-            scale_fac = 1.0
-            if category == "characters_creatures" and (h < 0.35 or h > 15.0):
-                scale_fac = 1.78 / h
-            elif category in ("tunnels_maze", "traps", "props_tools") and h > 120.0:
-                scale_fac = 0.01  # cm -> m
+    # d) vent_duct_fan (split corrugated pipe + square spinning fan!)
+    v_pair = CUSTOM_RAW_DIR / "vent_duct_fan"
+    if v_pair.exists():
+        reset_scene()
+        ob = _import_custom_obj(v_pair)
+        if ob:
+            decimate_obj(ob, 8000)
+            _apply_custom_mat(ob, v_pair, "rust_metal", 0.80, tint=(0.64, 0.66, 0.68))
+            oa, ob2 = split_into_two_clusters(ob, split_axis=1)
+            if oa != ob2:
+                bmin_a, bmax_a = _bounds([oa])
+                bmin_b, bmax_b = _bounds([ob2])
+                va = (bmax_a.x - bmin_a.x) * (bmax_a.y - bmin_a.y) * (bmax_a.z - bmin_a.z)
+                vb = (bmax_b.x - bmin_b.x) * (bmax_b.y - bmin_b.y) * (bmax_b.z - bmin_b.z)
+                duct_o, fan_o = (oa, ob2) if va >= vb else (ob2, oa)
+                _normalize_to_origin([duct_o], 3.8, axis="h")
+                duct_o.name = "vent_duct-col"
+                export_glb_selection([duct_o], CUSTOM_DIR / "tunnels_maze" / "vent_duct.glb")
+                _normalize_to_origin([fan_o], 2.1, axis="h")
+                fan_o.name = "exhaust_fan"
+                export_glb_selection([fan_o], CUSTOM_DIR / "props_tools" / "exhaust_fan.glb")
+            else:
+                _normalize_to_origin([ob], 3.6, axis="h")
+                ob.name = "vent_duct-col"
+                export_glb_selection([ob], CUSTOM_DIR / "tunnels_maze" / "vent_duct.glb")
 
-            for o in meshes:
-                if scale_fac != 1.0:
-                    o.scale = (o.scale.x * scale_fac, o.scale.y * scale_fac, o.scale.z * scale_fac)
-                o.location = (o.location.x - cx * scale_fac, o.location.y - cy * scale_fac, o.location.z - min_z * scale_fac)
-            bpy.ops.object.select_all(action="DESELECT")
-            for o in meshes:
-                o.select_set(True)
-            bpy.context.view_layer.objects.active = meshes[0]
-            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    # 3. HERO: Real Kabir (`5c6f0693...zip`) decimated, PBR textured & smoothly auto-rigged!
+    k_dir = CUSTOM_RAW_DIR / "kabir_hero"
+    if k_dir.exists():
+        reset_scene()
+        ob = _import_custom_obj(k_dir)
+        if ob:
+            decimate_obj(ob, 14000)
+            bmin, bmax = _normalize_to_origin([ob], 1.78, axis="h")
+            # Ensure backpack sits behind Kabir (+Y in Blender -> +Z in Godot) so -Y/-Z is forward
+            mid_verts = [v.co.y for v in ob.data.vertices if 1.05 < v.co.z < 1.50]
+            if mid_verts:
+                pos_ext = max(mid_verts)
+                neg_ext = abs(min(mid_verts))
+                if neg_ext > pos_ext * 1.12:
+                    ob.rotation_euler = Euler((0.0, 0.0, math.pi), "XYZ")
+                    bpy.ops.object.select_all(action="DESELECT")
+                    ob.select_set(True)
+                    bpy.context.view_layer.objects.active = ob
+                    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+                    print("[Blender] Kabir auto-flipped 180 deg so backpack faces +Z rear.")
+            _apply_custom_mat(ob, k_dir, "fabric_khaki", 0.05)
+            ob.name = "KabirMesh"
+            arm = auto_rig_smooth_humanoid(ob, 1.78)
+            export_glb_selection([arm], CUSTOM_DIR / "characters_creatures" / "kabir.glb")
+            print("[Blender] REAL Kabir hero auto-rigged cleanly!")
 
-            preset_stem, metallic = _pick_preset_for_name(src.stem, category)
-            mat = ensure_pbr_material(f"Mat_{src.stem}", preset_stem, metallic=metallic, uv_scale=1.5)
 
-            for idx, o in enumerate(meshes):
-                ensure_uv_and_normals(o)
-                # Preserve existing image-textured materials ONLY if they already have image textures
-                has_img = False
-                for m in o.data.materials:
-                    if m and m.use_nodes:
-                        if any(nd.type == "TEX_IMAGE" and nd.image for nd in m.node_tree.nodes):
-                            has_img = True
-                if not has_img:
-                    o.data.materials.clear()
-                    o.data.materials.append(mat)
-                if category in ("map_environment", "tunnels_maze", "props_tools") and "-col" not in o.name:
-                    o.name = f"{src.stem}_{idx}-col"
+def build_missing_checklist_placeholders() -> None:
+    """Build crisp procedural wooden/PBR stand-in props for all 9 missing checklist sections."""
+    PH_DIR.mkdir(parents=True, exist_ok=True)
 
-            has_armature = any(o.type == "ARMATURE" for o in bpy.context.scene.objects)
-            export_roots = list(bpy.context.scene.objects)
-            if category == "characters_creatures" and not has_armature:
-                # Re-measure after scaling
-                zs2 = [(o.matrix_world @ Vector(c)).z for o in meshes for c in o.bound_box]
-                arm = _auto_rig_humanoid(meshes, 0.0, 0.0, max(zs2) - min(zs2))
-                export_roots = [arm]
+    # Z8: Crystal Clusters (Cyan & Magenta) + Crystal Boulder
+    for nm, rgb in [("crystal_cluster_cyan", (0.28, 0.88, 1.0)), ("crystal_cluster_mag", (0.90, 0.30, 0.96))]:
+        reset_scene()
+        m_c = solid_pbr_mat(nm, (*rgb, 1.0), metallic=0.1, roughness=0.18, emission=(*rgb, 1.0), em_str=3.8)
+        m_r = ensure_pbr_material("BaseRock", "cavern_rock", metallic=0.0, uv_scale=1.5)
+        parts = [_add_cyl("RockBase-col", (0, 0, 0.35), 1.35, 0.7, m_r, verts=8)]
+        specs = [(0, 0, 2.2, 0.52, 4.4, (0.05, 0.04, 0)), (0.7, 0.3, 1.6, 0.38, 3.2, (0.22, -0.35, 0)),
+                 (-0.65, -0.25, 1.5, 0.36, 3.0, (-0.18, 0.30, 0)), (0.2, -0.75, 1.15, 0.28, 2.3, (0.35, 0.1, 0)),
+                 (-0.3, 0.7, 1.3, 0.30, 2.6, (-0.32, -0.15, 0))]
+        for i, (x, y, z, r, dp, rt) in enumerate(specs):
+            parts.append(_add_cone(f"Shard_{i}", (x, y, z), r, 0.02, dp, m_c, rot=rt, verts=6))
+        export_glb_selection(parts, PH_DIR / f"{nm}.glb")
 
-            out_glb = CUSTOM_DIR / category / f"{src.stem}.glb"
-            export_glb_selection(export_roots, out_glb)
+    # Z9: Root Maze Wall, Root Arch, Glowing Spore Pod
+    reset_scene()
+    m_root = ensure_pbr_material("RootWood", "wood_plank", metallic=0.0, uv_scale=2.0, tint=(0.54, 0.38, 0.24))
+    rw = [_add_box("RootCore-col", (0, 0, 2.0), (4.0, 0.85, 4.0), m_root)]
+    for i in range(6):
+        rw.append(_add_cyl(f"RootRib_{i}", (-1.6 + i * 0.64, (i % 2 - 0.5) * 0.5, 2.0), 0.22, 4.2, m_root, rot=(0.15 * (i % 2 - 0.5), 0.18, 0), verts=7))
+    export_glb_selection(rw, PH_DIR / "root_maze_wall.glb")
+
+    reset_scene()
+    m_root = ensure_pbr_material("RootArchWood", "wood_plank", metallic=0.0, uv_scale=2.0, tint=(0.50, 0.35, 0.22))
+    ra = [_add_cyl("RootPillarL-col", (-2.2, 0, 2.0), 0.42, 4.0, m_root, rot=(0, 0.12, 0), verts=8),
+          _add_cyl("RootPillarR-col", (2.2, 0, 2.0), 0.42, 4.0, m_root, rot=(0, -0.12, 0), verts=8),
+          _add_cyl("RootSpan-col", (0, 0, 3.85), 0.45, 5.2, m_root, rot=(0, math.pi * 0.5, 0), verts=8)]
+    export_glb_selection(ra, PH_DIR / "root_arch.glb")
+
+    reset_scene()
+    m_sp = solid_pbr_mat("SporeGlow", (0.85, 0.62, 0.18, 1.0), metallic=0.0, roughness=0.4, emission=(0.95, 0.66, 0.18, 1.0), em_str=3.0)
+    m_st = ensure_pbr_material("SporeStem", "wood_plank", metallic=0.0, tint=(0.45, 0.32, 0.20))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.42, location=(0, 0, 0.78))
+    bulb = bpy.context.active_object
+    bulb.name = "SporeBulb"
+    bulb.data.materials.append(m_sp)
+    export_glb_selection([_add_cyl("SporeStem", (0, 0, 0.32), 0.14, 0.65, m_st, verts=8), bulb], PH_DIR / "spore_pod.glb")
+
+    # Z2: Subway Turnstile, Bench, Station Sign, Vending Machine
+    reset_scene()
+    m_st = ensure_pbr_material("SubwaySteel", "rust_metal", metallic=0.80, tint=(0.55, 0.58, 0.60))
+    ts = []
+    for k in (-1.1, 0.0, 1.1):
+        ts.append(_add_box(f"GateCab_{k}-col", (k, 0, 0.52), (0.28, 1.15, 1.04), m_st))
+        ts.append(_add_cyl(f"Arm_{k}", (k + 0.42, 0, 0.78), 0.03, 0.65, m_st, rot=(0, math.pi * 0.5, 0)))
+    export_glb_selection(ts, PH_DIR / "subway_turnstile.glb")
+
+    reset_scene()
+    m_w = ensure_pbr_material("BenchWood", "wood_plank", metallic=0.0)
+    m_m = ensure_pbr_material("BenchIron", "rust_metal", metallic=0.85)
+    export_glb_selection([
+        _add_box("Seat-col", (0, 0, 0.46), (2.2, 0.52, 0.09), m_w),
+        _add_box("Back-col", (0, 0.24, 0.80), (2.2, 0.08, 0.48), m_w),
+        _add_box("LegL", (-0.95, 0, 0.23), (0.12, 0.48, 0.46), m_m),
+        _add_box("LegR", (0.95, 0, 0.23), (0.12, 0.48, 0.46), m_m),
+    ], PH_DIR / "subway_bench.glb")
+
+    # Z5: Bio-Lab Specimen Pod, Lab Desk, Server Rack
+    reset_scene()
+    m_m = ensure_pbr_material("PodMetal", "concrete_tunnel", metallic=0.65, tint=(0.35, 0.40, 0.44))
+    m_g = solid_pbr_mat("BioGlass", (0.18, 0.88, 0.96, 1.0), metallic=0.1, roughness=0.12, emission=(0.15, 0.86, 0.98, 1.0), em_str=2.6)
+    export_glb_selection([
+        _add_cyl("PodBase-col", (0, 0, 0.25), 0.92, 0.5, m_m, verts=16),
+        _add_cyl("PodGlass-col", (0, 0, 1.85), 0.72, 2.7, m_g, verts=16),
+        _add_cyl("PodCap", (0, 0, 3.35), 0.92, 0.45, m_m, verts=16),
+    ], PH_DIR / "bio_specimen_pod.glb")
+
+    reset_scene()
+    m_r = ensure_pbr_mat = ensure_pbr_material("RackDark", "rust_metal", metallic=0.75, tint=(0.24, 0.28, 0.30))
+    m_led = solid_pbr_mat("RackLED", (0.2, 1.0, 0.45, 1.0), emission=(0.2, 1.0, 0.45, 1.0), em_str=3.5)
+    export_glb_selection([
+        _add_box("ServerBody-col", (0, 0, 1.15), (0.95, 0.85, 2.3), m_r),
+        _add_box("LedStrip", (0, -0.44, 1.7), (0.65, 0.04, 0.08), m_led),
+    ], PH_DIR / "server_rack.glb")
+
+    # Z7: Chemical Vat, Sewer Grate
+    reset_scene()
+    m_s = ensure_pbr_material("VatSteel", "rust_metal", metallic=0.78, tint=(0.45, 0.48, 0.45))
+    m_tx = solid_pbr_mat("ToxicFluid", (0.30, 0.94, 0.22, 1.0), roughness=0.2, emission=(0.28, 0.98, 0.18, 1.0), em_str=2.8)
+    export_glb_selection([
+        _add_cyl("TankShell-col", (0, 0, 3.0), 1.9, 6.0, m_s, verts=16),
+        _add_cyl("LevelTube", (1.98, 0, 2.8), 0.28, 4.2, m_tx, verts=10),
+        _add_cyl("TankTop", (0, 0, 6.1), 1.96, 0.25, m_s, verts=16),
+    ], PH_DIR / "chemical_vat.glb")
+
+    # Z4: Fluted Pillar, Sarcophagus, Fire Brazier, Obelisk
+    reset_scene()
+    m_sa = ensure_pbr_material("TempleStone", "concrete_tunnel", metallic=0.0, tint=(0.76, 0.68, 0.52))
+    export_glb_selection([
+        _add_box("Plinth-col", (0, 0, 0.25), (1.5, 1.5, 0.5), m_sa),
+        _add_cyl("Column-col", (0, 0, 2.8), 0.55, 4.8, m_sa, verts=12),
+        _add_box("Capital-col", (0, 0, 5.4), (1.45, 1.45, 0.45), m_sa),
+    ], PH_DIR / "fluted_pillar.glb")
+
+    reset_scene()
+    m_sa = ensure_pbr_material("CoffinStone", "cavern_rock", metallic=0.0, tint=(0.74, 0.67, 0.54))
+    export_glb_selection([
+        _add_box("SarcBase-col", (0, 0, 0.48), (1.25, 2.45, 0.96), m_sa),
+        _add_box("SarcLid-col", (0.14, 0.1, 1.05), (1.32, 2.52, 0.24), m_sa, rot=(0, 0, 0.08)),
+    ], PH_DIR / "stone_sarcophagus.glb")
+
+    reset_scene()
+    m_ir = ensure_pbr_material("BrazierIron", "rust_metal", metallic=0.85)
+    m_fl = solid_pbr_mat("BrazierFire", (1.0, 0.55, 0.12, 1.0), emission=(1.0, 0.52, 0.08, 1.0), em_str=4.5)
+    export_glb_selection([
+        _add_cyl("Stand", (0, 0, 0.55), 0.28, 1.1, m_ir, verts=8),
+        _add_cone("Bowl-col", (0, 0, 1.25), 0.25, 0.62, 0.48, m_ir, verts=10),
+        _add_cone("Flame", (0, 0, 1.65), 0.34, 0.02, 0.55, m_fl, verts=8),
+    ], PH_DIR / "fire_brazier.glb")
+
+    reset_scene()
+    m_sa = ensure_pbr_material("ObeliskStone", "cavern_rock", metallic=0.0, tint=(0.68, 0.62, 0.52))
+    export_glb_selection([
+        _add_box("Base-col", (0, 0, 0.35), (1.7, 1.7, 0.7), m_sa),
+        _add_cone("Shaft-col", (0, 0, 3.0), 0.72, 0.34, 4.6, m_sa, verts=4),
+    ], PH_DIR / "stone_obelisk.glb")
+
+    # Logging Village: Sawmill Table, Log Pile, Chopping Block, Tool Shed
+    reset_scene()
+    m_w = ensure_pbr_material("SawWood", "wood_plank", metallic=0.0)
+    m_b = ensure_pbr_material("SawBlade", "rust_metal", metallic=0.88)
+    export_glb_selection([
+        _add_box("SawTable-col", (0, 0, 0.92), (3.8, 1.35, 0.18), m_w),
+        _add_box("Leg1", (-1.6, 0, 0.46), (0.28, 1.1, 0.92), m_w),
+        _add_box("Leg2", (1.6, 0, 0.46), (0.28, 1.1, 0.92), m_w),
+        _add_cyl("Blade", (0.2, 0, 1.18), 0.58, 0.05, m_b, rot=(math.pi * 0.5, 0, 0), verts=16),
+    ], PH_DIR / "sawmill_table.glb")
+
+    reset_scene()
+    m_bark = ensure_pbr_material("LogBark", "wood_plank", metallic=0.0, tint=(0.58, 0.42, 0.28))
+    logs = []
+    for row, cnt, z0 in [(0, 4, 0.36), (1, 3, 0.96), (2, 2, 1.54)]:
+        for i in range(cnt):
+            x_off = (i - (cnt - 1) * 0.5) * 0.74
+            logs.append(_add_cyl(f"Log_{row}_{i}-col", (x_off, 0, z0), 0.35, 4.6, m_bark, rot=(math.pi * 0.5, 0, 0), verts=10))
+    export_glb_selection(logs, PH_DIR / "log_pile.glb")
+
+    reset_scene()
+    m_w = ensure_pbr_material("StumpWood", "wood_plank", metallic=0.0, tint=(0.68, 0.52, 0.36))
+    m_a = ensure_pbr_material("AxeIron", "rust_metal", metallic=0.88)
+    export_glb_selection([
+        _add_cyl("Stump-col", (0, 0, 0.42), 0.42, 0.84, m_w, verts=12),
+        _add_box("AxeHead", (0.04, 0, 0.92), (0.22, 0.04, 0.16), m_a, rot=(0, 0.38, 0)),
+        _add_box("AxeHandle", (-0.16, 0, 1.18), (0.05, 0.05, 0.65), m_w, rot=(0, 0.58, 0)),
+    ], PH_DIR / "chopping_block.glb")
+
+    reset_scene()
+    m_w = ensure_pbr_material("ShedWood", "wood_plank", metallic=0.0)
+    m_t = ensure_pbr_material("ShedTin", "rust_metal", metallic=0.65)
+    export_glb_selection([
+        _add_box("ShedBody-col", (0, 0, 1.35), (2.6, 2.4, 2.7), m_w),
+        _add_box("ShedRoof-col", (0, 0, 2.85), (3.1, 2.9, 0.16), m_t, rot=(0.14, 0, 0)),
+    ], PH_DIR / "tool_shed.glb")
+
+    # Swamp / Outpost: Wooden Lake Dock, Swamp Boardwalk, Water Well
+    reset_scene()
+    m_w = ensure_pbr_material("DockWood", "wood_plank", metallic=0.0, uv_scale=2.0)
+    dk = [_add_box("DockDeck-col", (0, 0, 0.95), (3.4, 12.0, 0.18), m_w)]
+    for px in (-1.45, 1.45):
+        for py in (-5.0, -1.7, 1.7, 5.0):
+            dk.append(_add_cyl(f"Post_{px}_{py}-col", (px, py, 0.45), 0.16, 2.2, m_w, verts=8))
+    export_glb_selection(dk, PH_DIR / "wooden_dock.glb")
+
+    reset_scene()
+    m_w = ensure_pbr_material("WalkWood", "wood_plank", metallic=0.0, tint=(0.62, 0.54, 0.44))
+    bw = []
+    for k in range(8):
+        if k == 4:
+            continue
+        bw.append(_add_box(f"Plank_{k}-col", ((k % 2 - 0.5) * 0.1, -3.5 + k * 1.0, 0.28), (1.85, 0.65, 0.10), m_w, rot=(0, 0.06 * (k % 3 - 1), 0.04)))
+    export_glb_selection(bw, PH_DIR / "swamp_boardwalk.glb")
+
+    reset_scene()
+    m_st = ensure_pbr_material("WellStone", "cavern_rock", metallic=0.0)
+    m_w = ensure_pbr_material("WellWood", "wood_plank", metallic=0.0)
+    export_glb_selection([
+        _add_cyl("WellWall-col", (0, 0, 0.55), 0.95, 1.1, m_st, verts=12),
+        _add_box("PostL", (-0.82, 0, 1.55), (0.14, 0.14, 1.6), m_w),
+        _add_box("PostR", (0.82, 0, 1.55), (0.14, 0.14, 1.6), m_w),
+        _add_box("RoofL", (0, -0.45, 2.45), (2.2, 1.15, 0.12), m_w, rot=(0.45, 0, 0)),
+        _add_box("RoofR", (0, 0.45, 2.45), (2.2, 1.15, 0.12), m_w, rot=(-0.45, 0, 0)),
+    ], PH_DIR / "water_well.glb")
+
+    # Z10: Windsock Pole, Floodlight Tower, Sandbag Wall
+    reset_scene()
+    m_p = ensure_pbr_material("PoleMetal", "rust_metal", metallic=0.8)
+    m_or = solid_pbr_mat("SockOrange", (0.96, 0.36, 0.08, 1.0), roughness=0.7)
+    export_glb_selection([
+        _add_cyl("Mast-col", (0, 0, 2.6), 0.07, 5.2, m_p, verts=8),
+        _add_cone("Sock", (0.95, 0, 4.95), 0.34, 0.12, 1.75, m_or, rot=(0, math.pi * 0.5, 0), verts=10),
+    ], PH_DIR / "windsock_pole.glb")
+
+    reset_scene()
+    m_p = ensure_pbr_material("TowerSteel", "rust_metal", metallic=0.82)
+    m_lamp = solid_pbr_mat("FloodLamp", (1.0, 0.96, 0.85, 1.0), emission=(1.0, 0.94, 0.80, 1.0), em_str=5.2)
+    export_glb_selection([
+        _add_cyl("Pole-col", (0, 0, 4.8), 0.16, 9.6, m_p, verts=8),
+        _add_box("CrossBar", (0, 0, 9.5), (2.4, 0.25, 0.25), m_p),
+        _add_box("LampHead", (0, -0.25, 9.65), (2.1, 0.22, 0.45), m_lamp),
+    ], PH_DIR / "floodlight_tower.glb")
+
+    reset_scene()
+    m_sb = ensure_pbr_material("SandbagMat", "fabric_khaki", metallic=0.0, tint=(0.76, 0.70, 0.58))
+    sbs = []
+    for row in range(3):
+        for i in range(4):
+            sbs.append(_add_box(f"Bag_{row}_{i}-col", (-1.5 + i * 1.0 + (row % 2) * 0.22, 0, 0.22 + row * 0.38), (0.92, 0.52, 0.36), m_sb))
+    export_glb_selection(sbs, PH_DIR / "sandbag_wall.glb")
 
 
 TREE_TARGET_HEIGHTS = {
-    "spruce": 15.0,
-    "biggerpine": 14.5,
-    "bigpine": 13.5,
-    "forestpine": 8.5,
-    "juniper": 7.5,
-    "beech": 12.0,
-    "oakbigger": 11.5,
-    "acacia": 8.5,
-    "deserttree": 6.5,
-    "cactus": 3.4,
+    "spruce": 17.5,
+    "biggerpine": 18.0,
+    "bigpine": 16.0,
+    "forestpine": 10.5,
+    "juniper": 8.2,
+    "beech": 13.5,
+    "oakbigger": 12.8,
 }
 
 
@@ -528,87 +1015,33 @@ def _clean_material_foliage(mat: bpy.types.Material, fallback_img: Path | None =
         if "Roughness" in bsdf.inputs:
             bsdf.inputs["Roughness"].default_value = 0.88
         if "Specular IOR Level" in bsdf.inputs:
-            bsdf.inputs["Specular IOR Level"].default_value = 0.15
-
-    # Replace 2x2 dummy images if standalone fallback texture is supplied
+            bsdf.inputs["Specular IOR Level"].default_value = 0.14
     tex_nodes = [n for n in nt.nodes if n.type == "TEX_IMAGE"]
     for tn in tex_nodes:
         img = tn.image
         if fallback_img and fallback_img.exists() and (img is None or img.size[0] <= 4):
             tn.image = bpy.data.images.load(str(fallback_img), check_existing=True)
-
     tex_src = next((n for n in tex_nodes if n.image), None)
     if bsdf and tex_src:
-        # Bypass any baseColorFactor multiplier (e.g. standalone glTF 0.4x darkening)
         nt.links.new(tex_src.outputs["Color"], bsdf.inputs["Base Color"])
         if not opaque:
             nt.links.new(tex_src.outputs["Alpha"], bsdf.inputs["Alpha"])
-
     if hasattr(mat, "blend_method"):
-        if opaque:
-            mat.blend_method = "OPAQUE"
-        else:
-            mat.blend_method = "CLIP"
-            if hasattr(mat, "alpha_threshold"):
-                mat.alpha_threshold = 0.42
+        mat.blend_method = "OPAQUE" if opaque else "CLIP"
+        if not opaque and hasattr(mat, "alpha_threshold"):
+            mat.alpha_threshold = 0.42
 
 
 def process_deer_packs() -> None:
-    """Normalize & clean staged DeerAssetsFactory terrains, trees, rocks & distant mountains."""
-    import os
     raw_root = Path(os.environ.get("DEER_RAW_GLB_DIR", "/tmp/deer_raw_glbs"))
     if not raw_root.exists():
-        print("[Blender] No staged DEER_RAW_GLB_DIR found, skipping Deer packs.")
+        print("[Blender] No staged DEER_RAW_GLB_DIR found.")
         return
 
-    out_p1_terr = ROOT / "game" / "assets" / "01_map_terrain" / "terrains"
     out_p2 = ROOT / "game" / "assets" / "02_trees_rocks_mountains"
     tex_fallback_dir = raw_root / "tree_textures"
 
-    # 1. Terrains: Compute smooth Vertex Normals + planar UV0 matching PNG Y-order
-    raw_terr = raw_root / "terrains"
-    if raw_terr.exists():
-        for src in sorted(raw_terr.glob("*_mesh.glb")):
-            tname = src.stem.replace("_mesh", "")
-            reset_scene()
-            bpy.ops.import_scene.gltf(filepath=str(src))
-            meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
-            if not meshes:
-                continue
-            bpy.ops.object.select_all(action="DESELECT")
-            for m in meshes:
-                m.select_set(True)
-            bpy.context.view_layer.objects.active = meshes[0]
-            if len(meshes) > 1:
-                bpy.ops.object.join()
-            ob = bpy.context.active_object
-            ob.name = f"{tname}_Surface"
-            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-
-            xs = [v.co.x for v in ob.data.vertices]
-            ys = [v.co.y for v in ob.data.vertices]
-            min_x, max_x = min(xs), max(xs)
-            min_y, max_y = min(ys), max(ys)
-            sx = max(1e-3, max_x - min_x)
-            sy = max(1e-3, max_y - min_y)
-
-            mesh = ob.data
-            if not mesh.uv_layers:
-                mesh.uv_layers.new(name="UVMap")
-            uv_layer = mesh.uv_layers.active.data
-            for poly in mesh.polygons:
-                poly.use_smooth = True
-                for li in poly.loop_indices:
-                    co = mesh.vertices[mesh.loops[li].vertex_index].co
-                    # Blender Y is -Godot_Z: map (-co.y) 0..world_z -> Blender V 0..1 -> glTF V 1..0
-                    u = (co.x - min_x) / sx
-                    v = (-co.y + max_y) / sy
-                    uv_layer[li].uv = (u, v)
-
-            out_glb = out_p1_terr / tname / f"{tname}_mesh.glb"
-            export_glb_selection([ob], out_glb)
-
-    # 2. Trees: Strip 4/8/14-vert placeholder cubes/billboards, fix UVs/materials, normalize to metric heights
+    # Trees: keep clean dense Pacific Northwest evergreens (cap high-poly trees for smooth mobile FPS!)
     raw_trees = raw_root / "trees"
     if raw_trees.exists():
         for src in sorted(raw_trees.glob("*.glb")):
@@ -621,7 +1054,6 @@ def process_deer_packs() -> None:
             for o in meshes:
                 if o not in real_meshes:
                     bpy.data.objects.remove(o, do_unlink=True)
-
             bpy.ops.object.select_all(action="DESELECT")
             for o in real_meshes:
                 o.select_set(True)
@@ -631,39 +1063,32 @@ def process_deer_packs() -> None:
             ob = bpy.context.active_object
             ob.name = src.stem
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-
-            # Determine fallback texture for Oak/Beech/Acacia standalone meshes
             ln = src.stem.lower()
             fb_img = None
             if "oak" in ln:
                 fb_img = tex_fallback_dir / "oak_leaves_color.png"
             elif "beech" in ln:
                 fb_img = tex_fallback_dir / "beech_leaves_2_color.png"
-            elif "acacia" in ln:
-                fb_img = tex_fallback_dir / "acacia_leaves_color.png"
-
             for m in ob.data.materials:
                 _clean_material_foliage(m, fallback_img=fb_img, opaque=False)
-
+            decimate_obj(ob, 2600)
             coords = [ob.matrix_world @ v.co for v in ob.data.vertices]
-            min_z = min(c.z for c in coords)
-            max_z = max(c.z for c in coords)
+            min_z, max_z = min(c.z for c in coords), max(c.z for c in coords)
             h = max(1e-3, max_z - min_z)
             cx = 0.5 * (min(c.x for c in coords) + max(c.x for c in coords))
             cy = 0.5 * (min(c.y for c in coords) + max(c.y for c in coords))
-
-            target_h = 12.0
+            target_h = 14.0
             for k, th in TREE_TARGET_HEIGHTS.items():
                 if k in ln:
                     target_h = th
                     break
             sf = target_h / h
             ob.scale = (sf, sf, sf)
-            ob.location = (-cx * sf, -cy * sf, -min_z * sf - 0.15)
+            ob.location = (-cx * sf, -cy * sf, -min_z * sf - 0.18)
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
             export_glb_selection([ob], out_p2 / "trees" / f"{src.stem}.glb")
 
-    # 3. Rocks: Keep ONLY highest-detail sub-mesh (strip LOD + billboard quad), normalize & add `-col`
+    # Rocks
     raw_rocks = raw_root / "rocks"
     if raw_rocks.exists():
         for src in sorted(raw_rocks.glob("*.glb")):
@@ -682,25 +1107,20 @@ def process_deer_packs() -> None:
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
             for m in best.data.materials:
                 _clean_material_foliage(m, fallback_img=None, opaque=True)
-
+            decimate_obj(best, 1600)
             coords = [best.matrix_world @ v.co for v in best.data.vertices]
-            min_z = min(c.z for c in coords)
-            max_z = max(c.z for c in coords)
+            min_z, max_z = min(c.z for c in coords), max(c.z for c in coords)
             h = max(1e-3, max_z - min_z)
             cx = 0.5 * (min(c.x for c in coords) + max(c.x for c in coords))
             cy = 0.5 * (min(c.y for c in coords) + max(c.y for c in coords))
-            sf = 1.0
-            if h < 0.7:
-                sf = 1.65 / h
-            elif h > 7.5:
-                sf = 5.2 / h
+            sf = 1.65 / h if h < 0.7 else (5.2 / h if h > 7.5 else 1.0)
             best.scale = (sf, sf, sf)
-            best.location = (-cx * sf, -cy * sf, -min_z * sf - 0.12)
+            best.location = (-cx * sf, -cy * sf, -min_z * sf - 0.15)
             best.name = f"{src.stem}-col"
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
             export_glb_selection([best], out_p2 / "rocks" / f"{src.stem}.glb")
 
-    # 4. Distant Mountains Ring: Clean & base-center for horizon ring placement
+    # Distant Mountains Ring
     raw_mts = raw_root / "distant_mountains"
     if raw_mts.exists():
         for src in sorted(raw_mts.glob("*.glb")):
@@ -718,14 +1138,13 @@ def process_deer_packs() -> None:
             ob = bpy.context.active_object
             ob.name = src.stem
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-
+            decimate_obj(ob, 5000)
             coords = [ob.matrix_world @ v.co for v in ob.data.vertices]
             cx = 0.5 * (min(c.x for c in coords) + max(c.x for c in coords))
             cy = 0.5 * (min(c.y for c in coords) + max(c.y for c in coords))
             min_z = min(c.z for c in coords)
-            ob.location = (-cx, -cy, -min_z - 20.0)
+            ob.location = (-cx, -cy, -min_z - 25.0)
             bpy.ops.object.transform_apply(location=True)
-
             for m in ob.data.materials:
                 _clean_material_foliage(m, fallback_img=None, opaque=True)
             export_glb_selection([ob], out_p2 / "distant_mountains" / f"{src.stem}.glb")
@@ -736,13 +1155,15 @@ def main() -> None:
         if str(ROOT / "tools") not in sys.path:
             sys.path.insert(0, str(ROOT / "tools"))
         import texture_synth
-        texture_synth.build_all_textures(RAW_DIR / "textures_ai", TEX_DIR)
+        texture_synth.build_all_textures(ROOT / "assets_raw" / "textures_ai", TEX_DIR)
+
+    build_unified_terrain_glb()
     build_starter_kit()
+    build_missing_checklist_placeholders()
+    process_custom_user_assets()
     process_deer_packs()
-    process_raw_drop_folder()
-    print("[Blender] Pipeline completed cleanly.")
+    print("[Blender] v0.3.0 AAA Mobile pipeline completed cleanly!")
 
 
 if __name__ == "__main__":
     main()
-
