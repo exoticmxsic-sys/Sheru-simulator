@@ -1,0 +1,199 @@
+name: Build Servier Game (Blender 4.2 + Godot 4.7 Android)
+
+on:
+  push:
+    branches: [ "servier-game" ]
+  workflow_dispatch:
+    inputs:
+      build_aab:
+        description: "Also build Gradle Release .aab"
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: "4.7.2-stable"
+      GODOT_TEMPLATE_DIR: "4.7.2.stable"
+      BLENDER_VERSION: "4.2.23"
+
+    steps:
+      - name: Checkout servier-game branch
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (required for Godot 4 Android Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Blender 4.2, Godot 4.7 & DeerAssetsFactory Packs 01-04
+        id: tool_cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /opt/godot
+            /opt/blender
+            ~/.local/share/godot/export_templates
+            /tmp/deer_packs_cache
+          key: godot-${{ env.GODOT_VERSION }}-blender-${{ env.BLENDER_VERSION }}-packs-v1
+
+      - name: Install Blender 4.2.23 LTS, Godot 4.7.2 & Python imaging deps
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet numpy pillow
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          fi
+
+          if [ ! -x /opt/blender/blender ]; then
+            sudo mkdir -p /opt/blender
+            curl -fsSL -o /tmp/blender.tar.xz \
+              "https://download.blender.org/release/Blender4.2/blender-${BLENDER_VERSION}-linux-x64.tar.xz"
+            sudo tar -xf /tmp/blender.tar.xz --strip-components=1 -C /opt/blender
+            rm -f /tmp/blender.tar.xz
+          fi
+          echo "/opt/blender" >> "$GITHUB_PATH"
+          /opt/blender/blender --version
+
+          if [ ! -x /opt/godot/godot ]; then
+            sudo mkdir -p /opt/godot
+            curl -fsSL -o /tmp/godot.zip \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+            unzip -q /tmp/godot.zip -d /tmp/godot_bin
+            GODOT_BIN="$(find /tmp/godot_bin -maxdepth 2 -type f -name 'Godot*' | head -n 1)"
+            sudo mv "$GODOT_BIN" /opt/godot/godot
+            sudo chmod +x /opt/godot/godot
+            rm -rf /tmp/godot.zip /tmp/godot_bin
+          fi
+          echo "/opt/godot" >> "$GITHUB_PATH"
+          /opt/godot/godot --version
+
+          TPL_ROOT="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          if [ ! -f "$TPL_ROOT/android_source.zip" ]; then
+            mkdir -p "$TPL_ROOT" /tmp/godot_tpl
+            curl -fsSL -o /tmp/tpl.tpz \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+            unzip -q /tmp/tpl.tpz -d /tmp/godot_tpl
+            if [ -d /tmp/godot_tpl/templates ]; then
+              mv /tmp/godot_tpl/templates/* "$TPL_ROOT/"
+            else
+              mv /tmp/godot_tpl/* "$TPL_ROOT/"
+            fi
+            rm -rf /tmp/tpl.tpz /tmp/godot_tpl
+          fi
+          ls -lh "$TPL_ROOT" | grep -E "android|version" || ls -lh "$TPL_ROOT" | head -n 20
+
+      - name: Fetch/Stage Packs 01-04 & Run Headless Blender Asset Pipeline
+        run: |
+          set -euo pipefail
+          python3 tools/prepare_deer_packs.py
+          python3 tools/texture_synth.py
+          blender --background --python tools/blender_process_assets.py
+          du -sh game/assets/ game/assets_generated/
+          ls -lh game/assets/02_trees_rocks_mountains/distant_mountains/ | head -n 10
+          ls -lh game/assets/02_trees_rocks_mountains/trees/ | head -n 15
+
+      - name: Prepare Godot Android Build Template, Keystore & SDK Config
+        run: |
+          set -euo pipefail
+          mkdir -p build game/android ~/.android ~/.config/godot
+
+          # Extract official android_source.zip matching 4.7.2.stable into game/android/build
+          TPL_ROOT="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          rm -rf game/android/build
+          mkdir -p /tmp/asrc
+          unzip -q "$TPL_ROOT/android_source.zip" -d /tmp/asrc
+          if [ -d /tmp/asrc/build ]; then
+            mv /tmp/asrc/build game/android/build
+          else
+            mkdir -p game/android/build
+            mv /tmp/asrc/* game/android/build/
+          fi
+          rm -rf /tmp/asrc
+          echo "${GODOT_TEMPLATE_DIR}" > game/android/.build_version
+          ls -la game/android/ game/android/build/
+
+          # Debug keystore (needed for Android Debug APK export)
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v -keystore ~/.android/debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+          fi
+
+          # Ephemeral release keystore when KEYSTORE_BASE64 secret is not configured yet
+          if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > /tmp/release.jks
+            REL_USER="${{ secrets.KEY_ALIAS }}"
+            REL_PASS="${{ secrets.KEY_PASSWORD }}"
+          else
+            keytool -genkeypair -keystore /tmp/release.jks -storetype PKCS12 \
+              -alias servierdebug -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass servier123 -keypass servier123 \
+              -dname "CN=X LLC,OU=Mobile Games,O=X LLC,C=IN" >/dev/null 2>&1
+            REL_USER="servierdebug"
+            REL_PASS="servier123"
+          fi
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/tmp/release.jks" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$REL_USER" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$REL_PASS" >> "$GITHUB_ENV"
+
+          # Headless import pass (imports textures, OGGs & GLBs cleanly + creates editor config)
+          godot --headless --path game --import --quit || true
+
+          # Configure Android SDK / JDK paths for Godot 4 headless exporter
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          for cfg in ~/.config/godot/editor_settings-4.7.tres ~/.config/godot/editor_settings-4.tres ~/.config/godot/editor_settings-4.7.0.tres; do
+            cat > "$cfg" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${SDK_DIR}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          done
+          sed -i 's/^          //' ~/.config/godot/editor_settings-*.tres
+
+      - name: Export Android Debug APK & Gradle AAB
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          godot --headless --verbose --path game --export-debug "Android Debug" ../build/servier-game-debug.apk
+          ls -lh build/servier-game-debug.apk
+
+          if [ "${{ github.event_name == 'push' || inputs.build_aab }}" = "true" ]; then
+            godot --headless --verbose --path game --export-release "Android AAB" ../build/servier-game-release.aab
+            ls -lh build/servier-game-release.aab
+            jarsigner -verify build/servier-game-release.aab
+          fi
+
+      - name: Verify Built APK Contents
+        run: |
+          set -euo pipefail
+          python3 -c '
+          import zipfile
+          with zipfile.ZipFile("build/servier-game-debug.apk") as zf:
+              assert zf.testzip() is None
+              names = zf.namelist()
+              print("APK entries:", len(names))
+              for pat in ["lib/", "assets/", "AndroidManifest.xml", "kabir_hero.glb", "ColoradoTerrain_mesh.glb", "BackgroundMountainsGrassy.glb", "JoystickBG.png"]:
+                  hits = [n for n in names if pat in n]
+                  print(f"  match {pat!r}: {len(hits)} -> {hits[:3]}")
+          '
+
+      - name: Upload Servier Game APK, AAB & Processed Blender GLBs
+        uses: actions/upload-artifact@v4
+        with:
+          name: servier-game-build
+          path: |
+            build/servier-game-debug.apk
+            build/servier-game-release.aab
+            game/assets_generated/starter/*.glb
+          retention-days: 14
+          if-no-files-found: warn

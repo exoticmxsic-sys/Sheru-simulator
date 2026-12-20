@@ -1,0 +1,19 @@
+# Godot 4 cache & build outputs
+game/.godot/
+game/android/
+game/assets/
+game/assets_generated/custom/
+game/build/
+build/
+out/
+tmp/
+*.apk
+*.aab
+*.apks
+*.jks
+*.keystore
+*.p12
+*.log
+__pycache__/
+*.pyc
+.DS_Store
